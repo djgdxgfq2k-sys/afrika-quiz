@@ -1,0 +1,160 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as topojson from 'topojson-client';
+import { geoNaturalEarth1, geoPath } from 'd3-geo';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, '..');
+
+const ACTIVE_ISOS = new Set([
+  '504', // Marokko
+  '012', // Algerien
+  '788', // Tunesien
+  '434', // Libyen
+  '818', // Ägypten
+  '466', // Mali
+  '562', // Niger
+  '148', // Tschad
+  '686', // Senegal
+  '854', // Burkina Faso
+  '384', // Elfenbeinküste
+  '288', // Ghana
+  '566', // Nigeria
+  '120', // Kamerun
+  '728', // Südsudan
+  '231', // Äthiopien
+  '178', // Kongo
+  '180', // D.R. Kongo
+  '404', // Kenia
+  '024', // Angola
+  '516', // Namibia
+  '508', // Mosambik
+  '710', // Südafrika
+  '450', // Madagaskar
+]);
+
+const AFRICA_ISOS = new Set([
+  '012', '024', '072', '108', '120', '132', '140', '148', '174', '178',
+  '180', '204', '226', '231', '232', '262', '266', '270', '288', '324',
+  '384', '404', '426', '430', '434', '450', '454', '466', '478', '480',
+  '504', '508', '516', '562', '566', '624', '646', '678', '686', '690',
+  '694', '706', '710', '716', '728', '729', '732', '748', '768', '788',
+  '800', '818', '834', '854', '894',
+]);
+
+// Fine-tuned label offsets (in SVG pixels) to keep labels centered and clear of neighbors
+const LABEL_OFFSETS = {
+  '710': [-26, 22],  // Südafrika: keep clear of Lesotho
+  '508': [14, -14],  // Mosambik: sit cleanly on the wider northern/central body
+  '178': [-6, 10],   // Kongo: align along main central lobe
+  '120': [0, 14],    // Kamerun: lower wider body
+  '504': [4, -4],    // Marokko: centered on main northern body
+  '686': [-4, 2],    // Senegal: slightly left of Gambia notch
+  '788': [0, 4],     // Tunesien
+  '384': [-16, 12],  // Elfenbeinküste: clear of Ghana
+  '288': [10, -4],   // Ghana: clear of Elfenbeinküste
+  '450': [2, 4],     // Madagaskar
+};
+
+function roundPathCoords(d) {
+  if (!d) return '';
+  return d.replace(/-?\d+\.\d+/g, (m) => {
+    const n = Number(m);
+    const r = Math.round(n * 10) / 10;
+    return Number.isInteger(r) ? String(r) : r.toFixed(1);
+  });
+}
+
+function getLargestPolygonFeature(feature, pathGen) {
+  if (!feature.geometry) return feature;
+  if (feature.geometry.type === 'Polygon') return feature;
+  if (feature.geometry.type !== 'MultiPolygon') return feature;
+
+  let bestPoly = null;
+  let bestArea = -1;
+  for (const coords of feature.geometry.coordinates) {
+    const polyFeature = {
+      type: 'Feature',
+      properties: feature.properties,
+      geometry: { type: 'Polygon', coordinates: coords },
+    };
+    const area = pathGen.area(polyFeature);
+    if (area > bestArea) {
+      bestArea = area;
+      bestPoly = polyFeature;
+    }
+  }
+  return bestPoly || feature;
+}
+
+const atlasPath = path.join(rootDir, 'node_modules', 'world-atlas', 'countries-50m.json');
+const world = JSON.parse(fs.readFileSync(atlasPath, 'utf8'));
+const allCountries = topojson.feature(world, world.objects.countries);
+
+const africaFeatures = allCountries.features
+  .map((f) => {
+    const rawId = f.id !== undefined && f.id !== null ? String(f.id).padStart(3, '0') : '';
+    const name = f.properties?.name || '';
+    return { ...f, _iso: rawId, _name: name };
+  })
+  .filter((f) => AFRICA_ISOS.has(f._iso) || f._name === 'Somaliland');
+
+const africaCollection = {
+  type: 'FeatureCollection',
+  features: africaFeatures,
+};
+
+const projection = geoNaturalEarth1().fitExtent([[32, 28], [768, 812]], africaCollection);
+const pathGen = geoPath(projection);
+
+const active = {};
+const backdrop = [];
+
+for (const feature of africaFeatures) {
+  const rawD = pathGen(feature);
+  const d = roundPathCoords(rawD);
+  if (!d) {
+    console.warn(`Skipping empty path for ${feature._iso} (${feature._name})`);
+    continue;
+  }
+
+  if (ACTIVE_ISOS.has(feature._iso)) {
+    const mainPoly = getLargestPolygonFeature(feature, pathGen);
+    const [cx, cy] = pathGen.centroid(mainPoly);
+    const [dx, dy] = LABEL_OFFSETS[feature._iso] || [0, 0];
+    active[feature._iso] = {
+      d,
+      labelX: Math.round((cx + dx) * 10) / 10,
+      labelY: Math.round((cy + dy) * 10) / 10,
+    };
+  } else {
+    backdrop.push({
+      id: feature._iso || feature._name.toLowerCase().replace(/\s+/g, '-'),
+      name: feature._name,
+      d,
+    });
+  }
+}
+
+// Assertions
+const missing = [...ACTIVE_ISOS].filter((iso) => !active[iso] || !active[iso].d);
+if (missing.length > 0) {
+  console.error('ERROR: Missing active ISO countries:', missing);
+  process.exit(1);
+}
+
+const hasSomaliland = backdrop.some((b) => b.name === 'Somaliland');
+console.log(`Active countries generated: ${Object.keys(active).length} / ${ACTIVE_ISOS.size}`);
+console.log(`Backdrop territories generated: ${backdrop.length} (Somaliland included: ${hasSomaliland})`);
+
+const mapData = {
+  viewBox: '0 0 800 840',
+  active,
+  backdrop,
+};
+
+const output = `// Auto-generated by scripts/build-map.mjs from world-atlas (Natural Earth 50m)\nwindow.AFRICA_MAP_DATA = ${JSON.stringify(mapData)};\n`;
+const outPath = path.join(rootDir, 'africa-map-data.js');
+fs.writeFileSync(outPath, output, 'utf8');
+console.log(`Wrote ${outPath} (${(Buffer.byteLength(output, 'utf8') / 1024).toFixed(1)} KB)`);

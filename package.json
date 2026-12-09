@@ -1,0 +1,14 @@
+{
+  "name": "afrika-quiz",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Deutscher Afrika-Geografie-Trainer (24 Länder & Hauptstädte)",
+  "scripts": {
+    "build:map": "node scripts/build-map.mjs"
+  },
+  "devDependencies": {
+    "d3-geo": "^3.1.1",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
+  }
+}
