@@ -1427,3 +1427,122 @@ kbd {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== v2: CATEGORIES, TOPOGRAPHY, POINTING ==================== */
+.brand-badge { white-space: nowrap; }
+
+.map-wrapper { touch-action: none; cursor: default; }
+.map-wrapper.mode-point { cursor: crosshair; }
+
+.country-context {
+  fill: #e5e7eb;
+  stroke: #ffffff;
+  stroke-width: 0.8;
+  pointer-events: none;
+}
+
+.country-backdrop, .country-active { pointer-events: none; }
+.country-active.neutral { fill: #dfe8d5; }
+.country-active.neutral.dimmed { fill: #e6ece0; opacity: 1; }
+.map-wrapper .country-active { cursor: inherit; }
+
+/* Feature shapes */
+#layer-feat-below, #layer-feat-above, #layer-labels, #layer-draw { pointer-events: none; }
+
+.feat-area.feat-meere { fill: rgba(37, 99, 235, 0.13); stroke: rgba(37, 99, 235, 0.55); stroke-width: 1.2; stroke-dasharray: 5 4; }
+.feat-point.feat-meere { fill: #1d4ed8; stroke: #fff; stroke-width: 1.5; }
+
+.feat-area.feat-seen { fill: #3b82f6; stroke: #1e40af; stroke-width: 0.9; }
+.feat-line.feat-fluesse { fill: none; stroke: #2563eb; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+.feat-line.feat-gebirge { fill: none; stroke: #92400e; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 1 7; }
+.feat-area.feat-gebirge { fill: rgba(146, 64, 14, 0.32); stroke: #92400e; stroke-width: 1.2; }
+.feat-mount { fill: #92400e; stroke: #fff; stroke-width: 1.2; }
+
+.feat-area.feat-wuesten { fill: rgba(234, 179, 8, 0.45); stroke: #a16207; stroke-width: 1; stroke-dasharray: 3 3; }
+
+.feat-area.feat-becken { fill: rgba(124, 58, 237, 0.14); stroke: #7c3aed; stroke-width: 1.6; stroke-dasharray: 7 4; }
+.feat-line.feat-becken { fill: none; stroke: #7c3aed; stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 10 4 2 4; }
+
+.feat-area.feat-inseln { fill: none; stroke: #ea580c; stroke-width: 2.2; }
+.feat-point.feat-inseln { fill: #ea580c; stroke: #fff; stroke-width: 1.2; }
+.feat-ring { fill: none; stroke: #ea580c; stroke-width: 1.6; stroke-dasharray: 3 3; }
+
+.cap-dot { fill: #b91c1c; stroke: #ffffff; stroke-width: 1.3; }
+
+/* Highlight states */
+.feat-selected .feat-area, .feat-selected .feat-line, .feat-selected .feat-point,
+.feat-selected .feat-mount, .feat-selected .cap-dot, .feat-selected .feat-ring {
+  stroke: #1d4ed8 !important; stroke-width: 3.2 !important; filter: drop-shadow(0 0 3px rgba(37,99,235,.7));
+}
+.feat-target .feat-area, .feat-target .feat-line, .feat-target .feat-point,
+.feat-target .feat-mount, .feat-target .cap-dot, .feat-target .feat-ring {
+  stroke: #f59e0b !important; stroke-width: 4 !important; stroke-dasharray: none !important;
+  animation: target-glow 1.6s ease-in-out infinite;
+}
+.feat-target .feat-area { fill: rgba(245, 158, 11, 0.45) !important; }
+.feat-target .feat-point, .feat-target .feat-mount, .feat-target .cap-dot { fill: #f59e0b !important; }
+.feat-reveal .feat-area, .feat-reveal .feat-line, .feat-reveal .feat-point,
+.feat-reveal .feat-mount, .feat-reveal .cap-dot, .feat-reveal .feat-ring {
+  stroke-dasharray: none !important; stroke-width: 4 !important;
+  animation: reveal-blink 0.85s ease-in-out infinite;
+}
+.feat-reveal .feat-area { fill: rgba(239, 68, 68, 0.35) !important; }
+@keyframes target-glow { 0%,100% { opacity: 1; } 50% { opacity: .55; } }
+@keyframes reveal-blink { 0%,100% { stroke: #ef4444; } 50% { stroke: #facc15; } }
+
+/* Feature labels */
+.map-label-feat {
+  font-size: 10px; font-weight: 700; font-style: italic;
+  dominant-baseline: central;
+  paint-order: stroke; stroke: rgba(255,255,255,.92); stroke-width: 3px; stroke-linejoin: round;
+}
+.lbl-meere, .lbl-seen, .lbl-fluesse { fill: #1e3a8a; }
+.lbl-meere { font-size: 12px; letter-spacing: .02em; }
+.lbl-gebirge { fill: #7c2d12; }
+.lbl-wuesten { fill: #854d0e; }
+.lbl-becken { fill: #5b21b6; }
+.lbl-inseln { fill: #9a3412; }
+.lbl-hauptstaedte { fill: #7f1d1d; font-style: normal; font-size: 9px; }
+.lbl-g1 { fill: #15803d !important; } .lbl-g2 { fill: #a16207 !important; }
+.lbl-g3 { fill: #c2410c !important; } .lbl-g4 { fill: #b91c1c !important; }
+
+/* Drawing / feedback markers */
+.lasso-path { fill: rgba(99, 102, 241, 0.12); stroke: #4f46e5; stroke-width: 2; stroke-dasharray: 6 4; }
+.lasso-path.ok { stroke: #16a34a; fill: rgba(22,163,74,.15); }
+.lasso-path.bad { stroke: #dc2626; fill: rgba(220,38,38,.12); }
+.click-marker { stroke: #fff; stroke-width: 1.5; }
+.click-marker.ok { fill: #16a34a; } .click-marker.bad { fill: #dc2626; }
+.tol-ring { fill: rgba(22,163,74,.08); stroke: #16a34a; stroke-width: 1.2; stroke-dasharray: 4 3; }
+.fade-out { animation: fade-out 1.6s ease-in forwards; }
+@keyframes fade-out { 0%,60% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Category chips */
+.filter-block { display: flex; flex-direction: column; gap: 6px; }
+.cat-quick { display: inline-flex; gap: 4px; }
+.cat-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.cat-chip {
+  border: 1px solid var(--border); background: var(--surface-alt); color: var(--text-muted);
+  font-size: 0.77rem; font-weight: 700; padding: 4px 9px; border-radius: 999px; cursor: pointer;
+  transition: all .14s ease; display: inline-flex; align-items: center; gap: 4px;
+}
+.cat-chip .chip-check { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid #94a3b8; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; }
+.cat-chip.on { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-dark); }
+.cat-chip.on .chip-check { background: var(--primary); border-color: var(--primary); color: #fff; }
+.cat-chip:hover { border-color: #94a3b8; }
+.region-wrap { display: flex; flex-direction: column; gap: 6px; }
+
+/* Grouped item list */
+.item-list { display: flex; flex-direction: column; gap: 10px; }
+.item-group-title { font-size: .78rem; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; margin: 2px 0 4px; display: flex; justify-content: space-between; }
+.item-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+
+.legend-tip { margin-left: auto; font-weight: 600; }
+.swatch-cap { background: #b91c1c; border-radius: 50%; }
+.swatch-water { background: #3b82f6; }
+.swatch-mount { background: #92400e; }
+.swatch-desert { background: rgba(234,179,8,.6); }
+.swatch-basin { background: rgba(124,58,237,.35); border-color: #7c3aed; }
+
+.cat-tag { display: inline-block; font-size: .72rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--bg); color: var(--text-muted); }
+.empty-note { font-size: .85rem; color: var(--text-muted); padding: 10px; background: var(--surface-alt); border-radius: 8px; border: 1px dashed var(--border); }

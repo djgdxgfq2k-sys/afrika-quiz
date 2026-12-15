@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Afrika-Trainer — 24 Länder &amp; Hauptstädte</title>
+  <title>Afrika-Trainer — Länder, Hauptstädte &amp; Topografie</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -12,57 +12,47 @@
       <div class="brand">
         <span class="brand-icon" aria-hidden="true">🌍</span>
         <span class="brand-title">Afrika-Trainer</span>
-        <span class="brand-badge">24 Länder</span>
+        <span class="brand-badge">Länder · Hauptstädte · Topografie</span>
       </div>
       <nav class="stage-switcher" aria-label="Hauptmodus">
-        <button id="tab-learn" class="stage-btn active" type="button" data-stage="learn">
-          <span class="stage-num">1</span> Lernen
-        </button>
-        <button id="tab-test" class="stage-btn" type="button" data-stage="test">
-          <span class="stage-num">2</span> Testen
-        </button>
+        <button id="tab-learn" class="stage-btn active" type="button"><span class="stage-num">1</span> Lernen</button>
+        <button id="tab-test" class="stage-btn" type="button"><span class="stage-num">2</span> Testen</button>
       </nav>
     </div>
     <div class="header-right">
-      <div class="mastery-pill" title="Länder, die du im Lernmodus als gelernt markiert hast">
+      <div class="mastery-pill" title="Begriffe, die du als gelernt markiert hast">
         <span class="mastery-dot"></span>
-        <span>Gelernt: <strong id="learned-count">0</strong> / 24</span>
+        <span>Gelernt: <strong id="learned-count">0</strong> / <span id="learned-total">81</span></span>
       </div>
-      <button id="btn-sound" class="icon-btn" type="button" aria-label="Ton ein-/ausschalten" title="Ton ein-/ausschalten">
-        🔊
-      </button>
+      <button id="btn-sound" class="icon-btn" type="button" aria-label="Ton ein-/ausschalten">🔊</button>
     </div>
   </header>
 
   <main class="workspace">
-    <!-- Left / Main: Interactive Africa Map -->
     <section class="map-section" aria-label="Interaktive Afrikakarte">
-      <!-- Dynamic Top Banner above Map -->
-      <div id="map-banner" class="map-banner">
-        <!-- Populated dynamically for Learn or Test -->
-      </div>
+      <div id="map-banner" class="map-banner"></div>
 
-      <!-- Map Canvas -->
       <div id="map-wrapper" class="map-wrapper">
-        <svg id="africa-svg" viewBox="0 0 800 840" role="img" aria-label="Karte von Afrika mit 24 aktiven Ländern">
+        <svg id="africa-svg" viewBox="0 0 800 840" role="img" aria-label="Karte von Afrika">
           <g id="map-viewport">
+            <g id="layer-context"></g>
+            <g id="layer-feat-below"></g>
             <g id="layer-backdrop"></g>
             <g id="layer-active"></g>
-            <g id="layer-labels" pointer-events="none"></g>
+            <g id="layer-feat-above"></g>
+            <g id="layer-labels"></g>
+            <g id="layer-draw"></g>
           </g>
         </svg>
 
-        <!-- Floating click feedback toast -->
         <div id="map-toast" class="map-toast hidden" role="status" aria-live="polite"></div>
 
-        <!-- Map Zoom Controls -->
         <div class="zoom-controls" aria-label="Karten-Zoom">
           <button id="zoom-in" class="zoom-btn" type="button" title="Heranzoomen">+</button>
           <button id="zoom-out" class="zoom-btn" type="button" title="Herauszoomen">−</button>
           <button id="zoom-reset" class="zoom-btn" type="button" title="Ansicht zurücksetzen">↺</button>
         </div>
 
-        <!-- Round Summary Overlay (Test mode completion) -->
         <div id="summary-overlay" class="summary-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="summary-title">
           <div class="summary-card">
             <div class="summary-header">
@@ -71,18 +61,9 @@
               <p id="summary-subtitle" class="summary-subtitle"></p>
             </div>
             <div class="summary-metrics">
-              <div class="metric-box">
-                <span class="metric-label">Trefferquote</span>
-                <span class="metric-value" id="summary-accuracy">100%</span>
-              </div>
-              <div class="metric-box">
-                <span class="metric-label">Zeit</span>
-                <span class="metric-value" id="summary-time">00:00</span>
-              </div>
-              <div class="metric-box">
-                <span class="metric-label">Bestleistung</span>
-                <span class="metric-value" id="summary-best">—</span>
-              </div>
+              <div class="metric-box"><span class="metric-label">Trefferquote</span><span class="metric-value" id="summary-accuracy">100%</span></div>
+              <div class="metric-box"><span class="metric-label">Zeit</span><span class="metric-value" id="summary-time">00:00</span></div>
+              <div class="metric-box"><span class="metric-label">Bestleistung</span><span class="metric-value" id="summary-best">—</span></div>
             </div>
             <div class="summary-breakdown" id="summary-breakdown"></div>
             <div id="summary-mistakes-wrap" class="summary-mistakes-wrap hidden">
@@ -98,79 +79,75 @@
         </div>
       </div>
 
-      <!-- Map Footer / Legend -->
       <div class="map-footer">
         <div id="legend-learn" class="legend-row">
-          <span class="legend-item"><i class="swatch swatch-active"></i> Deine 24 Lernländer</span>
-          <span class="legend-item"><i class="swatch swatch-backdrop"></i> Nicht im Test</span>
-          <span class="legend-item"><i class="swatch swatch-selected"></i> Ausgewählt</span>
+          <span class="legend-item"><i class="swatch swatch-active"></i> Lernländer</span>
+          <span class="legend-item"><i class="swatch swatch-backdrop"></i> Andere Länder</span>
+          <span class="legend-item"><i class="swatch swatch-cap"></i> Hauptstadt</span>
+          <span class="legend-item"><i class="swatch swatch-water"></i> Gewässer</span>
+          <span class="legend-item"><i class="swatch swatch-mount"></i> Gebirge</span>
+          <span class="legend-item"><i class="swatch swatch-desert"></i> Wüste</span>
+          <span class="legend-item"><i class="swatch swatch-basin"></i> Becken/Schwelle</span>
         </div>
         <div id="legend-test" class="legend-row hidden">
           <span class="legend-item"><i class="swatch swatch-try1"></i> 1. Versuch</span>
           <span class="legend-item"><i class="swatch swatch-try2"></i> 2. Versuch</span>
           <span class="legend-item"><i class="swatch swatch-try3"></i> 3. Versuch</span>
           <span class="legend-item"><i class="swatch swatch-try4"></i> 4.+ / Tipp</span>
-          <span class="legend-item"><i class="swatch swatch-backdrop"></i> Nicht im Test</span>
+          <span class="legend-item legend-tip">👆 Tippen = Zeigen · ⭕ Ziehen = Einkreisen · Toleranz ±10 %</span>
         </div>
       </div>
     </section>
 
-    <!-- Right: Sidebar (Learn OR Test Controls) -->
     <aside class="sidebar" aria-label="Lern- und Testbereich">
-      <!-- ==================== LEARN SIDEBAR ==================== -->
+      <!-- ==================== LEARN ==================== -->
       <div id="panel-learn" class="panel">
-        <div class="panel-header-group">
-          <div class="subtabs" role="tablist">
-            <button id="subtab-list" class="subtab-btn active" type="button" data-learntab="list">Übersicht</button>
-            <button id="subtab-cards" class="subtab-btn" type="button" data-learntab="cards">Lernkarten</button>
+        <div class="subtabs" role="tablist">
+          <button id="subtab-list" class="subtab-btn active" type="button">Übersicht</button>
+          <button id="subtab-cards" class="subtab-btn" type="button">Lernkarten</button>
+        </div>
+
+        <div class="filter-block">
+          <div class="config-row">
+            <span class="config-label">Kategorien</span>
+            <span class="cat-quick">
+              <button class="text-btn" type="button" data-quick="learn-all">Alle</button>
+              <button class="text-btn" type="button" data-quick="learn-topo">Nur Topografie</button>
+            </span>
           </div>
-          <div class="region-pills" id="learn-regions" aria-label="Region filtern"></div>
+          <div class="cat-chips" id="learn-cats"></div>
+          <div id="learn-region-wrap" class="region-wrap">
+            <span class="config-label">Länder-Region</span>
+            <div class="region-pills" id="learn-regions"></div>
+          </div>
         </div>
 
-        <!-- Map Display Toggles -->
-        <div class="learn-toggles">
-          <label class="toggle-chip">
-            <input type="checkbox" id="toggle-names" checked />
-            <span>Namen</span>
-          </label>
-          <label class="toggle-chip">
-            <input type="checkbox" id="toggle-capitals" />
-            <span>Hauptstädte</span>
-          </label>
-          <label class="toggle-chip" title="Karte bleibt blanko – klicke ein Land an, um es aufzudecken">
-            <input type="checkbox" id="toggle-reveal" />
-            <span>Aufdecken-Modus</span>
-          </label>
+        <div id="learn-toggles" class="learn-toggles">
+          <label class="toggle-chip"><input type="checkbox" id="toggle-names" checked /><span>Beschriftung</span></label>
+          <label class="toggle-chip" title="Karte ohne Namen – klicke etwas an, um es aufzudecken"><input type="checkbox" id="toggle-reveal" /><span>Aufdecken-Modus</span></label>
         </div>
 
-        <!-- Selected Country Info Card (visible in List / Aufdecken mode) -->
-        <div id="selected-country-card" class="info-card hidden"></div>
+        <div id="selected-card" class="info-card hidden"></div>
 
-        <!-- Learn Sub-view A: Country List -->
         <div id="learn-list-view" class="learn-list-view">
-          <ul id="country-list" class="country-list"></ul>
+          <div id="item-list" class="item-list"></div>
         </div>
 
-        <!-- Learn Sub-view B: Flashcards -->
         <div id="learn-cards-view" class="learn-cards-view hidden">
           <div class="flashcard-progress">
-            <span id="fc-counter">Karte 1 / 24</span>
+            <span id="fc-counter">Karte 1 / 1</span>
             <button id="fc-shuffle" class="text-btn" type="button">↻ Neu mischen</button>
           </div>
           <div id="flashcard-box" class="flashcard-box">
-            <div class="fc-prompt-badge">Welches Land ist auf der Karte markiert?</div>
+            <div class="fc-prompt-badge" id="fc-badge">Was ist auf der Karte markiert?</div>
             <div id="fc-front" class="fc-front">
-              <p class="fc-instruction">Überlege dir <strong>Land</strong> und <strong>Hauptstadt</strong>, dann decke auf.</p>
+              <p class="fc-instruction">Schau auf die <strong>gelb markierte</strong> Stelle. Überlege dir den Namen, dann decke auf.</p>
               <button id="fc-reveal-btn" class="btn btn-primary btn-block" type="button">Aufdecken <kbd>Leertaste</kbd></button>
             </div>
             <div id="fc-back" class="fc-back hidden">
               <div class="fc-country-name" id="fc-name"></div>
-              <div class="fc-capital-row">
-                <span class="fc-cap-label">Hauptstadt:</span>
-                <strong id="fc-capital"></strong>
-              </div>
-              <div id="fc-capital-note" class="fc-capital-note hidden"></div>
-              <div class="fc-region-tag" id="fc-region"></div>
+              <div class="fc-capital-row" id="fc-sub"></div>
+              <div id="fc-note" class="fc-capital-note hidden"></div>
               <p class="fc-hint" id="fc-hint"></p>
               <div class="fc-actions">
                 <button id="fc-again-btn" class="btn btn-warning" type="button">Nochmal üben ↻</button>
@@ -181,7 +158,7 @@
           <div id="fc-done" class="fc-done hidden">
             <div class="fc-done-icon">🎉</div>
             <h3>Alle Karten geschafft!</h3>
-            <p>Du hast alle Länder in dieser Auswahl durchgearbeitet.</p>
+            <p>Du hast alle Begriffe in dieser Auswahl durchgearbeitet.</p>
             <div class="fc-done-actions">
               <button id="fc-restart" class="btn btn-secondary" type="button">Karten wiederholen</button>
               <button id="fc-go-test" class="btn btn-primary" type="button">Jetzt testen →</button>
@@ -190,88 +167,78 @@
         </div>
 
         <div class="panel-cta">
-          <button id="btn-ready-test" class="btn btn-primary btn-block btn-lg" type="button">
-            Bereit? Jetzt testen →
-          </button>
+          <button id="btn-ready-test" class="btn btn-primary btn-block btn-lg" type="button">Bereit? Jetzt testen →</button>
         </div>
       </div>
 
-      <!-- ==================== TEST SIDEBAR ==================== -->
+      <!-- ==================== TEST ==================== -->
       <div id="panel-test" class="panel hidden">
         <div class="test-config">
           <div class="config-label">Spielmodus</div>
           <div class="mode-grid" id="test-mode-selector">
-            <button class="mode-btn active" type="button" data-testmode="map-country">
-              <span class="mode-title">🗺️ Länder auf der Karte</span>
-              <span class="mode-desc">Wie Seterra: Land finden &amp; anklicken</span>
+            <button class="mode-btn active" type="button" data-testmode="point">
+              <span class="mode-title">🎯 Auf der Karte zeigen</span>
+              <span class="mode-desc">Antippen oder einkreisen – Toleranz ±10 %</span>
             </button>
-            <button class="mode-btn" type="button" data-testmode="map-capital">
-              <span class="mode-title">🏛️ Hauptstädte → Karte</span>
-              <span class="mode-desc">Hauptstadt gegeben, Land anklicken</span>
+            <button class="mode-btn" type="button" data-testmode="name">
+              <span class="mode-title">✍️ Benennen</span>
+              <span class="mode-desc">Markierte Stelle → Namen wählen oder eintippen</span>
             </button>
-            <button class="mode-btn" type="button" data-testmode="capital-quiz">
-              <span class="mode-title">✍️ Hauptstädte-Quiz</span>
-              <span class="mode-desc">Land auf Karte → Hauptstadt nennen</span>
+            <button class="mode-btn" type="button" data-testmode="capital">
+              <span class="mode-title">🏛️ Hauptstadt von …</span>
+              <span class="mode-desc">Land gegeben → Hauptstadt nennen</span>
             </button>
           </div>
 
-          <div class="config-row">
-            <div class="config-label">Auswahl</div>
-            <button id="btn-restart-quiz" class="text-btn" type="button">↻ Neu starten</button>
+          <div id="test-cat-block" class="filter-block">
+            <div class="config-row">
+              <span class="config-label">Kategorien im Test</span>
+              <span class="cat-quick">
+                <button class="text-btn" type="button" data-quick="test-all">Alle</button>
+                <button class="text-btn" type="button" data-quick="test-topo">Nur Topografie</button>
+              </span>
+            </div>
+            <div class="cat-chips" id="test-cats"></div>
           </div>
-          <div class="region-pills" id="test-regions" aria-label="Test-Region wählen"></div>
+          <div id="test-region-wrap" class="region-wrap">
+            <div class="config-row">
+              <span class="config-label">Länder-Region</span>
+              <button id="btn-restart-quiz" class="text-btn" type="button">↻ Neu starten</button>
+            </div>
+            <div class="region-pills" id="test-regions"></div>
+          </div>
         </div>
 
-        <!-- Live Stats Grid -->
         <div class="stats-grid">
-          <div class="stat-tile">
-            <span class="stat-label">Fortschritt</span>
-            <span class="stat-value" id="stat-progress">0 / 24</span>
-          </div>
-          <div class="stat-tile">
-            <span class="stat-label">Trefferquote</span>
-            <span class="stat-value" id="stat-accuracy">100%</span>
-          </div>
-          <div class="stat-tile">
-            <span class="stat-label">Zeit</span>
-            <span class="stat-value" id="stat-time">00:00</span>
-          </div>
-          <div class="stat-tile">
-            <span class="stat-label">Serie</span>
-            <span class="stat-value" id="stat-streak">🔥 0</span>
-          </div>
+          <div class="stat-tile"><span class="stat-label">Fortschritt</span><span class="stat-value" id="stat-progress">0 / 0</span></div>
+          <div class="stat-tile"><span class="stat-label">Trefferquote</span><span class="stat-value" id="stat-accuracy">100%</span></div>
+          <div class="stat-tile"><span class="stat-label">Zeit</span><span class="stat-value" id="stat-time">00:00</span></div>
+          <div class="stat-tile"><span class="stat-label">Serie</span><span class="stat-value" id="stat-streak">🔥 0</span></div>
         </div>
 
-        <!-- Capitals Quiz Interactive Card (only in capital-quiz mode) -->
-        <div id="capital-quiz-box" class="capital-quiz-box hidden">
+        <div id="answer-box" class="capital-quiz-box hidden">
           <div class="cq-header">
-            <span class="cq-label">Wie heißt die Hauptstadt von:</span>
+            <span class="cq-label" id="cq-label">Was ist hier markiert?</span>
             <div class="cq-input-switch" role="group" aria-label="Antwortformat">
-              <button id="cq-style-mc" class="mini-pill active" type="button" data-cqstyle="mc">Multiple Choice</button>
-              <button id="cq-style-type" class="mini-pill" type="button" data-cqstyle="type">Eintippen</button>
+              <button id="cq-style-mc" class="mini-pill active" type="button">Multiple Choice</button>
+              <button id="cq-style-type" class="mini-pill" type="button">Eintippen</button>
             </div>
           </div>
-          <div id="cq-country-name" class="cq-country-name">Marokko</div>
-
-          <!-- Multiple Choice -->
+          <div id="cq-prompt" class="cq-country-name"></div>
           <div id="cq-mc-wrap" class="cq-mc-grid"></div>
-
-          <!-- Type Input -->
           <form id="cq-type-form" class="cq-type-form hidden" autocomplete="off">
-            <input id="cq-type-input" class="cq-input" type="text" placeholder="Hauptstadt eintippen..." aria-label="Hauptstadt eintippen" />
+            <input id="cq-type-input" class="cq-input" type="text" placeholder="Antwort eintippen..." aria-label="Antwort eintippen" />
             <div class="cq-type-buttons">
               <button id="cq-submit-btn" class="btn btn-primary" type="submit">Prüfen</button>
               <button id="cq-skip-btn" class="btn btn-secondary" type="button">Auflösen</button>
             </div>
           </form>
-
           <div id="cq-feedback" class="cq-feedback hidden"></div>
         </div>
 
-        <!-- Map Quiz Helper Panel (only in map-country and map-capital modes) -->
         <div id="map-quiz-helper" class="map-quiz-helper">
           <div class="helper-card">
-            <p id="helper-instruction">Klicke das gesuchte Land auf der Karte an. Nach <strong>3 Fehlversuchen</strong> blinkt die Lösung auf der Karte.</p>
+            <p><strong>Tippen</strong> = auf eine Stelle zeigen · <strong>Ziehen</strong> = einkreisen. Richtig ist es, wenn du höchstens <strong>10 % der Kartenbreite</strong> daneben liegst (Länder: direkt ins Land klicken). Nach 3 Fehlversuchen blinkt die Lösung.</p>
             <div class="helper-actions">
               <button id="btn-hint" class="btn btn-secondary btn-sm" type="button">💡 Tipp anzeigen</button>
               <button id="btn-show-answer" class="btn btn-ghost btn-sm" type="button">Auflösen</button>
@@ -280,12 +247,9 @@
           </div>
         </div>
 
-        <!-- Recent Answered Log -->
         <div class="solved-section">
           <div class="config-label">Zuletzt gelöst</div>
-          <ul id="solved-log" class="solved-log">
-            <li class="solved-empty">Noch kein Land gelöst – leg los!</li>
-          </ul>
+          <ul id="solved-log" class="solved-log"></ul>
         </div>
       </div>
     </aside>

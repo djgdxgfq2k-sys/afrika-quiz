@@ -1,519 +1,562 @@
 (() => {
   'use strict';
 
-  const MAP_DATA = window.AFRICA_MAP_DATA;
+  const MAP = window.AFRICA_MAP_DATA;
   const COUNTRIES = window.AFRICA_COUNTRIES;
   const REGIONS = window.AFRICA_REGIONS;
+  const CATS = window.AFRICA_CATEGORIES;
+  const TOPO = window.AFRICA_TOPO;
 
-  const COUNTRY_BY_ISO = Object.fromEntries(COUNTRIES.map((c) => [c.iso, c]));
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const MAP_W = 800;
+  const MAP_H = 840;
+  const TOL = MAP_W * 0.1; // ±10 % der Kartenbreite
   const STORAGE_KEY = 'afrika_trainer_v1';
+  const ALL_CAT_IDS = CATS.map((c) => c.id);
+  const TOPO_CAT_IDS = ALL_CAT_IDS.filter((c) => c !== 'laender' && c !== 'hauptstaedte');
+  const CAT_BY_ID = Object.fromEntries(CATS.map((c) => [c.id, c]));
+
+  // ==================== UNIFIED ITEM LIST ====================
+  const ITEMS = [];
+  for (const c of COUNTRIES) {
+    ITEMS.push({
+      id: 'c:' + c.iso, cat: 'laender', kind: 'country', iso: c.iso, country: c, region: c.region,
+      name: c.name, accepted: [c.name, c.fullName], hint: c.hint,
+      sub: `Hauptstadt: ${c.capital}`,
+    });
+  }
+  for (const c of COUNTRIES) {
+    const g = MAP.capitals[c.iso];
+    ITEMS.push({
+      id: 'cap:' + c.iso, cat: 'hauptstaedte', kind: 'capital', iso: c.iso, country: c, region: c.region,
+      name: c.capital, accepted: [c.capital, ...(c.acceptedCapitals || [])],
+      hint: `Hauptstadt von ${c.name}.${c.capitalNote ? ' ' + c.capitalNote + '.' : ''}`,
+      sub: `Hauptstadt von ${c.name}`, note: c.capitalNote,
+      geo: { kind: 'point', points: [[g.x, g.y]], label: g.label, anchor: g.anchor },
+    });
+  }
+  for (const t of TOPO) {
+    ITEMS.push({
+      id: 'f:' + t.id, cat: t.cat, kind: 'feature', name: t.name,
+      accepted: [t.name, ...(t.accepted || [])], hint: t.hint,
+      sub: CAT_BY_ID[t.cat].label, geo: MAP.features[t.id],
+    });
+  }
+  const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 
   // ==================== PERSISTENCE ====================
   function loadSaved() {
+    const def = { learned: [], bestScores: {}, soundOn: true, learnCats: ALL_CAT_IDS, testCats: ALL_CAT_IDS };
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return { learned: [], bestScores: {}, soundOn: true };
-      const parsed = JSON.parse(raw);
+      if (!raw) return def;
+      const p = JSON.parse(raw);
+      const learned = (Array.isArray(p.learned) ? p.learned : []).map((x) => (/^\d{3}$/.test(x) ? 'c:' + x : x));
+      const validCats = (arr) => {
+        const a = Array.isArray(arr) ? arr.filter((c) => ALL_CAT_IDS.includes(c)) : [];
+        return a.length ? a : ALL_CAT_IDS;
+      };
       return {
-        learned: Array.isArray(parsed.learned) ? parsed.learned : [],
-        bestScores: parsed.bestScores && typeof parsed.bestScores === 'object' ? parsed.bestScores : {},
-        soundOn: typeof parsed.soundOn === 'boolean' ? parsed.soundOn : true,
+        learned: learned.filter((id) => ITEM_BY_ID[id]),
+        bestScores: p.bestScores && typeof p.bestScores === 'object' ? p.bestScores : {},
+        soundOn: typeof p.soundOn === 'boolean' ? p.soundOn : true,
+        learnCats: validCats(p.learnCats),
+        testCats: validCats(p.testCats),
       };
     } catch {
-      return { learned: [], bestScores: {}, soundOn: true };
+      return def;
     }
   }
 
   function saveState() {
     try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          learned: [...state.learned],
-          bestScores: state.bestScores,
-          soundOn: state.soundOn,
-        })
-      );
-    } catch {
-      // Ignore storage quota / private mode errors
-    }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        learned: [...state.learned], bestScores: state.bestScores, soundOn: state.soundOn,
+        learnCats: [...state.learnCats], testCats: [...state.testCats],
+      }));
+    } catch { /* ignore */ }
   }
 
-  // ==================== AUDIO (WEB AUDIO API) ====================
+  // ==================== AUDIO ====================
   let audioCtx = null;
   function playTone(kind) {
     if (!state.soundOn) return;
     try {
-      const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContextCtor) return;
-      if (!audioCtx) audioCtx = new AudioContextCtor();
+      const Ctor = window.AudioContext || window.webkitAudioContext;
+      if (!Ctor) return;
+      if (!audioCtx) audioCtx = new Ctor();
       if (audioCtx.state === 'suspended') audioCtx.resume();
-
       const now = audioCtx.currentTime;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-
-      if (kind === 'ok') {
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(523.25, now);
-        osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.12);
-        gain.gain.setValueAtTime(0.11, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-        osc.start(now);
-        osc.stop(now + 0.23);
-      } else if (kind === 'wrong') {
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(210, now);
-        osc.frequency.exponentialRampToValueAtTime(140, now + 0.16);
-        gain.gain.setValueAtTime(0.12, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-        osc.start(now);
-        osc.stop(now + 0.21);
-      } else if (kind === 'win') {
-        [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
-          const o = audioCtx.createOscillator();
-          const g = audioCtx.createGain();
-          o.type = 'sine';
-          o.frequency.setValueAtTime(freq, now + i * 0.09);
-          g.gain.setValueAtTime(0.09, now + i * 0.09);
-          g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.25);
-          o.connect(g);
-          g.connect(audioCtx.destination);
-          o.start(now + i * 0.09);
-          o.stop(now + i * 0.09 + 0.26);
-        });
-      }
-    } catch {
-      // Fail silently if audio blocked
-    }
+      const tone = (type, f1, f2, start, dur, vol) => {
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = type;
+        o.frequency.setValueAtTime(f1, now + start);
+        if (f2) o.frequency.exponentialRampToValueAtTime(f2, now + start + dur * 0.6);
+        g.gain.setValueAtTime(vol, now + start);
+        g.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(now + start); o.stop(now + start + dur + 0.01);
+      };
+      if (kind === 'ok') tone('sine', 523.25, 783.99, 0, 0.22, 0.11);
+      else if (kind === 'wrong') tone('triangle', 210, 140, 0, 0.2, 0.12);
+      else if (kind === 'win') [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone('sine', f, null, i * 0.09, 0.25, 0.09));
+    } catch { /* ignore */ }
   }
 
   // ==================== STATE ====================
   const saved = loadSaved();
   const state = {
-    stage: 'learn', // 'learn' | 'test'
+    stage: 'learn',
     soundOn: saved.soundOn,
     learned: new Set(saved.learned),
     bestScores: saved.bestScores,
+    learnCats: new Set(saved.learnCats),
+    testCats: new Set(saved.testCats),
 
-    // Learn state
-    learnTab: 'list', // 'list' | 'cards'
+    learnTab: 'list',
     learnRegion: 'Alle',
     showNames: true,
-    showCapitals: false,
     revealMode: false,
-    selectedIso: null,
+    selectedId: null,
 
-    // Flashcard state
     fcQueue: [],
     fcIndex: 0,
     fcRevealed: false,
-    fcTotalInitial: 0,
 
-    // Test state
-    testMode: 'map-country', // 'map-country' | 'map-capital' | 'capital-quiz'
+    testMode: 'point', // point | name | capital
     testRegion: 'Alle',
-    cqStyle: 'mc', // 'mc' | 'type'
+    cqStyle: 'mc',
     cqAwaitingNext: false,
     quiz: null,
 
-    // Zoom & Pan state
-    zoom: 1,
-    panX: 0,
-    panY: 0,
+    zoom: 1, tx: 0, ty: 0,
   };
 
-  // ==================== DOM REFS ====================
+  // ==================== DOM ====================
   const $ = (id) => document.getElementById(id);
-  const dom = {
-    tabLearn: $('tab-learn'),
-    tabTest: $('tab-test'),
-    learnedCount: $('learned-count'),
-    btnSound: $('btn-sound'),
-
-    mapBanner: $('map-banner'),
-    mapWrapper: $('map-wrapper'),
-    svg: $('africa-svg'),
-    mapViewport: $('map-viewport'),
-    layerBackdrop: $('layer-backdrop'),
-    layerActive: $('layer-active'),
-    layerLabels: $('layer-labels'),
-    mapToast: $('map-toast'),
-    zoomIn: $('zoom-in'),
-    zoomOut: $('zoom-out'),
-    zoomReset: $('zoom-reset'),
-    legendLearn: $('legend-learn'),
-    legendTest: $('legend-test'),
-
-    // Summary overlay
-    summaryOverlay: $('summary-overlay'),
-    summaryTrophy: $('summary-trophy'),
-    summaryTitle: $('summary-title'),
-    summarySubtitle: $('summary-subtitle'),
-    summaryAccuracy: $('summary-accuracy'),
-    summaryTime: $('summary-time'),
-    summaryBest: $('summary-best'),
-    summaryBreakdown: $('summary-breakdown'),
-    summaryMistakesWrap: $('summary-mistakes-wrap'),
-    summaryMistakesList: $('summary-mistakes-list'),
-    btnRetryMistakes: $('btn-retry-mistakes'),
-    btnRetryAll: $('btn-retry-all'),
-    btnBackLearn: $('btn-back-learn'),
-
-    // Learn sidebar
-    panelLearn: $('panel-learn'),
-    subtabList: $('subtab-list'),
-    subtabCards: $('subtab-cards'),
-    learnRegions: $('learn-regions'),
-    toggleNames: $('toggle-names'),
-    toggleCapitals: $('toggle-capitals'),
-    toggleReveal: $('toggle-reveal'),
-    selectedCountryCard: $('selected-country-card'),
-    learnListView: $('learn-list-view'),
-    countryList: $('country-list'),
-    learnCardsView: $('learn-cards-view'),
-    fcCounter: $('fc-counter'),
-    fcShuffle: $('fc-shuffle'),
-    flashcardBox: $('flashcard-box'),
-    fcFront: $('fc-front'),
-    fcBack: $('fc-back'),
-    fcRevealBtn: $('fc-reveal-btn'),
-    fcName: $('fc-name'),
-    fcCapital: $('fc-capital'),
-    fcCapitalNote: $('fc-capital-note'),
-    fcRegion: $('fc-region'),
-    fcHint: $('fc-hint'),
-    fcAgainBtn: $('fc-again-btn'),
-    fcKnowBtn: $('fc-know-btn'),
-    fcDone: $('fc-done'),
-    fcRestart: $('fc-restart'),
-    fcGoTest: $('fc-go-test'),
-    btnReadyTest: $('btn-ready-test'),
-
-    // Test sidebar
-    panelTest: $('panel-test'),
-    testModeSelector: $('test-mode-selector'),
-    testRegions: $('test-regions'),
-    btnRestartQuiz: $('btn-restart-quiz'),
-    statProgress: $('stat-progress'),
-    statAccuracy: $('stat-accuracy'),
-    statTime: $('stat-time'),
-    statStreak: $('stat-streak'),
-
-    capitalQuizBox: $('capital-quiz-box'),
-    cqStyleMc: $('cq-style-mc'),
-    cqStyleType: $('cq-style-type'),
-    cqCountryName: $('cq-country-name'),
-    cqMcWrap: $('cq-mc-wrap'),
-    cqTypeForm: $('cq-type-form'),
-    cqTypeInput: $('cq-type-input'),
-    cqSubmitBtn: $('cq-submit-btn'),
-    cqSkipBtn: $('cq-skip-btn'),
-    cqFeedback: $('cq-feedback'),
-
-    mapQuizHelper: $('map-quiz-helper'),
-    helperInstruction: $('helper-instruction'),
-    btnHint: $('btn-hint'),
-    btnShowAnswer: $('btn-show-answer'),
-    helperHintText: $('helper-hint-text'),
-    solvedLog: $('solved-log'),
-  };
+  const dom = {};
+  [
+    'tab-learn', 'tab-test', 'learned-count', 'learned-total', 'btn-sound', 'map-banner', 'map-wrapper', 'africa-svg',
+    'map-viewport', 'layer-context', 'layer-feat-below', 'layer-backdrop', 'layer-active', 'layer-feat-above',
+    'layer-labels', 'layer-draw', 'map-toast', 'zoom-in', 'zoom-out', 'zoom-reset', 'legend-learn', 'legend-test',
+    'summary-overlay', 'summary-trophy', 'summary-title', 'summary-subtitle', 'summary-accuracy', 'summary-time',
+    'summary-best', 'summary-breakdown', 'summary-mistakes-wrap', 'summary-mistakes-list', 'btn-retry-mistakes',
+    'btn-retry-all', 'btn-back-learn', 'panel-learn', 'subtab-list', 'subtab-cards', 'learn-cats', 'learn-region-wrap',
+    'learn-regions', 'learn-toggles', 'toggle-names', 'toggle-reveal', 'selected-card', 'learn-list-view', 'item-list',
+    'learn-cards-view', 'fc-counter', 'fc-shuffle', 'flashcard-box', 'fc-badge', 'fc-front', 'fc-back', 'fc-reveal-btn',
+    'fc-name', 'fc-sub', 'fc-note', 'fc-hint', 'fc-again-btn', 'fc-know-btn', 'fc-done', 'fc-restart', 'fc-go-test',
+    'btn-ready-test', 'panel-test', 'test-mode-selector', 'test-cat-block', 'test-cats', 'test-region-wrap',
+    'test-regions', 'btn-restart-quiz', 'stat-progress', 'stat-accuracy', 'stat-time', 'stat-streak', 'answer-box',
+    'cq-label', 'cq-style-mc', 'cq-style-type', 'cq-prompt', 'cq-mc-wrap', 'cq-type-form', 'cq-type-input',
+    'cq-submit-btn', 'cq-skip-btn', 'cq-feedback', 'map-quiz-helper', 'btn-hint', 'btn-show-answer',
+    'helper-hint-text', 'solved-log',
+  ].forEach((id) => { dom[id.replace(/-([a-z])/g, (_, ch) => ch.toUpperCase())] = $(id); });
 
   // ==================== HELPERS ====================
-  function shuffle(arr) {
-    const copy = arr.slice();
-    for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-    return copy;
-  }
+  const shuffle = (arr) => {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  };
+  const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const formatTime = (sec) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+  const normalize = (s) => String(s || '').toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[’'`´.\-]/g, ' ').replace(/\s+/g, ' ').trim();
+  const isAnswerMatch = (input, item) => {
+    const n = normalize(input).replace(/\s+/g, '');
+    if (!n) return false;
+    return item.accepted.some((a) => normalize(a).replace(/\s+/g, '') === n);
+  };
+  const catLabel = (catId) => `${CAT_BY_ID[catId].icon} ${CAT_BY_ID[catId].label}`;
 
-  function getCountriesByRegion(regionId) {
-    if (!regionId || regionId === 'Alle') return COUNTRIES.slice();
-    return COUNTRIES.filter((c) => c.region === regionId);
-  }
-
-  function formatTime(sec) {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  }
-
-  function normalizeText(str) {
-    return String(str || '')
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[’'`´-]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
-  function isCapitalMatch(input, country) {
-    const norm = normalizeText(input);
-    if (!norm) return false;
-    const normCompact = norm.replace(/\s+/g, '');
-    const candidates = [country.capital, ...(country.acceptedCapitals || [])];
-    return candidates.some((cand) => {
-      const nc = normalizeText(cand);
-      return nc === norm || nc.replace(/\s+/g, '') === normCompact;
+  function itemsFor(cats, region) {
+    return ITEMS.filter((it) => {
+      if (!cats.has(it.cat)) return false;
+      if ((it.kind === 'country' || it.kind === 'capital') && region !== 'Alle' && it.region !== region) return false;
+      return true;
     });
   }
+  const usesRegion = (cats) => cats.has('laender') || cats.has('hauptstaedte');
 
   let toastTimer = null;
-  function showToast(text, kind = 'info', duration = 1700) {
+  function showToast(text, kind = 'info', duration = 1800) {
     clearTimeout(toastTimer);
     dom.mapToast.textContent = text;
     dom.mapToast.className = `map-toast toast-${kind}`;
-    toastTimer = setTimeout(() => {
-      dom.mapToast.classList.add('hidden');
-    }, duration);
+    toastTimer = setTimeout(() => dom.mapToast.classList.add('hidden'), duration);
   }
 
   function updateMasteryUI() {
     dom.learnedCount.textContent = String(state.learned.size);
+    dom.learnedTotal.textContent = String(ITEMS.length);
+  }
+  function updateSoundUI() { dom.btnSound.textContent = state.soundOn ? '🔊' : '🔇'; }
+
+  // ==================== GEOMETRY ====================
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  function distSeg(p, a, b) {
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const len2 = dx * dx + dy * dy;
+    let t = len2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+  }
+  function pointInPoly(p, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > p[1]) !== (yj > p[1]) && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function polyDist(p, poly, closed) {
+    let m = Infinity;
+    const n = poly.length;
+    for (let i = 0; i < n - (closed ? 0 : 1); i++) m = Math.min(m, distSeg(p, poly[i], poly[(i + 1) % n]));
+    return m;
   }
 
-  function updateSoundUI() {
-    dom.btnSound.textContent = state.soundOn ? '🔊' : '🔇';
-    dom.btnSound.title = state.soundOn ? 'Ton ausschalten' : 'Ton einschalten';
-  }
-
-  // ==================== SVG MAP RENDERING ====================
   const pathByIso = {};
+  function insideCountry(iso, p) {
+    const path = pathByIso[iso];
+    if (!path) return false;
+    try {
+      if (typeof path.isPointInFill === 'function') {
+        const svgPt = typeof DOMPoint === 'function' ? new DOMPoint(p[0], p[1]) : Object.assign(dom.africaSvg.createSVGPoint(), { x: p[0], y: p[1] });
+        return path.isPointInFill(svgPt);
+      }
+    } catch { /* fallthrough */ }
+    const g = MAP.active[iso];
+    return dist(p, [g.labelX, g.labelY]) < 25;
+  }
+  function countryAt(p) {
+    for (const c of COUNTRIES) if (insideCountry(c.iso, p)) return c;
+    return null;
+  }
+
+  function itemDistance(item, p) {
+    if (item.kind === 'country') return insideCountry(item.iso, p) ? 0 : Infinity;
+    const g = item.geo;
+    if (g.kind === 'point') return Math.min(...g.points.map((q) => dist(p, q)));
+    if (g.kind === 'line') return Math.min(...g.lines.map((l) => polyDist(p, l, false)));
+    if (g.kind === 'area') {
+      if (g.polys.some((poly) => pointInPoly(p, poly))) return 0;
+      return Math.min(...g.polys.map((poly) => polyDist(p, poly, true)));
+    }
+    return Infinity;
+  }
+  function itemAnchors(item) {
+    if (item.kind === 'country') { const g = MAP.active[item.iso]; return [[g.labelX, g.labelY]]; }
+    const g = item.geo;
+    if (g.kind === 'point') return g.points;
+    if (g.kind === 'line') return g.lines.flat();
+    return [g.label, ...g.polys[0].filter((_, i) => i % 4 === 0)];
+  }
+  function itemMaxDim(item) {
+    let pts;
+    if (item.kind === 'country') {
+      try { const b = pathByIso[item.iso].getBBox(); return Math.max(b.width, b.height); } catch { return 60; }
+    }
+    const g = item.geo;
+    if (g.kind === 'point') return 0;
+    pts = g.kind === 'line' ? g.lines.flat() : g.polys.flat();
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+    return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  }
+  function itemLabelPos(item) {
+    if (item.kind === 'country') { const g = MAP.active[item.iso]; return { x: g.labelX, y: g.labelY, anchor: 'middle' }; }
+    return { x: item.geo.label[0], y: item.geo.label[1], anchor: item.geo.anchor || 'middle' };
+  }
+
+  // ==================== MAP INIT ====================
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
 
   function initMap() {
-    const SVG_NS = 'http://www.w3.org/2000/svg';
-    dom.svg.setAttribute('viewBox', MAP_DATA.viewBox);
-
-    // 1. Backdrop African territories
-    const backdropFrag = document.createDocumentFragment();
-    for (const item of MAP_DATA.backdrop) {
-      const path = document.createElementNS(SVG_NS, 'path');
-      path.setAttribute('d', item.d);
-      path.setAttribute('class', 'country-backdrop');
-      backdropFrag.appendChild(path);
+    dom.africaSvg.setAttribute('viewBox', MAP.viewBox);
+    for (const d of MAP.context || []) el('path', { d, class: 'country-context' }, dom.layerContext);
+    for (const b of MAP.backdrop) el('path', { d: b.d, class: 'country-backdrop' }, dom.layerBackdrop);
+    for (const c of COUNTRIES) {
+      const g = MAP.active[c.iso];
+      if (!g) continue;
+      pathByIso[c.iso] = el('path', { d: g.d, class: 'country-active', 'data-iso': c.iso }, dom.layerActive);
     }
-    dom.layerBackdrop.appendChild(backdropFrag);
+  }
 
-    // 2. Active 24 countries
-    const activeFrag = document.createDocumentFragment();
-    for (const country of COUNTRIES) {
-      const geo = MAP_DATA.active[country.iso];
-      if (!geo) continue;
-      const path = document.createElementNS(SVG_NS, 'path');
-      path.setAttribute('d', geo.d);
-      path.setAttribute('class', 'country-active');
-      path.dataset.iso = country.iso;
-      path.setAttribute('tabindex', '0');
-      path.setAttribute('aria-label', country.name);
-      path.addEventListener('click', () => onCountryClick(country.iso));
-      path.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onCountryClick(country.iso);
+  function drawItemShape(item, extraClass) {
+    const g = el('g', { class: `feat-group ${extraClass || ''}`.trim() });
+    if (item.kind === 'capital') {
+      const [x, y] = item.geo.points[0];
+      el('circle', { cx: x, cy: y, r: 3.6, class: 'cap-dot' }, g);
+      return g;
+    }
+    const geo = item.geo;
+    const cat = item.cat;
+    if (geo.kind === 'area') el('path', { d: geo.d, class: `feat-area feat-${cat}` }, g);
+    else if (geo.kind === 'line') el('path', { d: geo.d, class: `feat-line feat-${cat}` }, g);
+    else if (geo.kind === 'point') {
+      for (const [x, y] of geo.points) {
+        if (geo.mountain) {
+          el('polygon', { points: `${x},${y - 7} ${x - 7},${y + 5} ${x + 7},${y + 5}`, class: 'feat-mount' }, g);
+        } else {
+          el('circle', { cx: x, cy: y, r: geo.ring ? 2.6 : 4, class: `feat-point feat-${cat}` }, g);
         }
-      });
-      pathByIso[country.iso] = path;
-      activeFrag.appendChild(path);
-    }
-    dom.layerActive.appendChild(activeFrag);
-  }
-
-  function applyZoomTransform() {
-    const cx = 400;
-    const cy = 420;
-    const tx = cx * (1 - state.zoom) + state.panX;
-    const ty = cy * (1 - state.zoom) + state.panY;
-    dom.mapViewport.setAttribute('transform', `translate(${tx.toFixed(1)}, ${ty.toFixed(1)}) scale(${state.zoom.toFixed(2)})`);
-  }
-
-  function resetZoom() {
-    state.zoom = 1;
-    state.panX = 0;
-    state.panY = 0;
-    applyZoomTransform();
-  }
-
-  function initZoomPan() {
-    dom.zoomIn.addEventListener('click', () => {
-      state.zoom = Math.min(2.8, state.zoom * 1.25);
-      applyZoomTransform();
-    });
-    dom.zoomOut.addEventListener('click', () => {
-      state.zoom = Math.max(1, state.zoom / 1.25);
-      if (state.zoom === 1) {
-        state.panX = 0;
-        state.panY = 0;
+        if (geo.ring) el('circle', { cx: x, cy: y, r: geo.ring, class: 'feat-ring' }, g);
       }
-      applyZoomTransform();
-    });
-    dom.zoomReset.addEventListener('click', resetZoom);
+    }
+    return g;
+  }
 
-    // Drag to pan when zoomed in
-    let dragging = false;
-    let startX = 0;
-    let startY = 0;
-    let startPanX = 0;
-    let startPanY = 0;
+  // ==================== ZOOM / PAN ====================
+  function applyTransform() {
+    dom.mapViewport.setAttribute('transform', `translate(${state.tx.toFixed(1)},${state.ty.toFixed(1)}) scale(${state.zoom.toFixed(3)})`);
+  }
+  function clampPan() {
+    state.tx = Math.min(0, Math.max(MAP_W * (1 - state.zoom), state.tx));
+    state.ty = Math.min(0, Math.max(MAP_H * (1 - state.zoom), state.ty));
+  }
+  function zoomAt(vx, vy, factor) {
+    const z2 = Math.max(1, Math.min(4, state.zoom * factor));
+    const px = (vx - state.tx) / state.zoom, py = (vy - state.ty) / state.zoom;
+    state.zoom = z2;
+    state.tx = vx - px * z2;
+    state.ty = vy - py * z2;
+    clampPan();
+    applyTransform();
+  }
+  function resetZoom() { state.zoom = 1; state.tx = 0; state.ty = 0; applyTransform(); }
+
+  function clientToView(e) {
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(dom.africaSvg.getScreenCTM().inverse());
+    return [pt.x, pt.y];
+  }
+  function clientToMap(e) {
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(dom.mapViewport.getScreenCTM().inverse());
+    return [pt.x, pt.y];
+  }
+
+  // ==================== POINTER INTERACTION ====================
+  const lassoAllowed = () => state.stage === 'test' && state.testMode === 'point' && state.quiz && !state.quiz.finished;
+
+  function initPointer() {
+    let down = null; // { x, y, view, moved, mode, pts, tx, ty }
+    let lassoEl = null;
 
     dom.mapWrapper.addEventListener('pointerdown', (e) => {
-      if (state.zoom <= 1) return;
-      if (e.target.closest('button')) return;
-      dragging = true;
-      startX = e.clientX;
-      startY = e.clientY;
-      startPanX = state.panX;
-      startPanY = state.panY;
+      if (e.button !== undefined && e.button !== 0) return;
+      if (e.target.closest('button, .summary-overlay, .zoom-controls')) return;
+      down = { x: e.clientX, y: e.clientY, moved: false, mode: null, pts: [clientToMap(e)], tx: state.tx, ty: state.ty, view: clientToView(e) };
+      try { dom.mapWrapper.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     });
 
-    window.addEventListener('pointermove', (e) => {
-      if (!dragging) return;
-      const rect = dom.svg.getBoundingClientRect();
-      const scale = 800 / Math.max(rect.width, 1);
-      state.panX = Math.max(-320, Math.min(320, startPanX + (e.clientX - startX) * scale));
-      state.panY = Math.max(-320, Math.min(320, startPanY + (e.clientY - startY) * scale));
-      applyZoomTransform();
+    dom.mapWrapper.addEventListener('pointermove', (e) => {
+      if (!down) return;
+      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+      if (!down.moved && moved > 9) {
+        down.moved = true;
+        down.mode = lassoAllowed() ? 'lasso' : (state.zoom > 1 ? 'pan' : 'none');
+        if (down.mode === 'lasso') {
+          dom.layerDraw.innerHTML = '';
+          lassoEl = el('path', { class: 'lasso-path' }, dom.layerDraw);
+        }
+      }
+      if (down.mode === 'lasso') {
+        down.pts.push(clientToMap(e));
+        lassoEl.setAttribute('d', 'M' + down.pts.map((q) => `${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('L') + 'Z');
+      } else if (down.mode === 'pan') {
+        const v = clientToView(e);
+        state.tx = down.tx + (v[0] - down.view[0]);
+        state.ty = down.ty + (v[1] - down.view[1]);
+        down.view = v; down.tx = state.tx; down.ty = state.ty;
+        clampPan();
+        applyTransform();
+      }
     });
 
-    window.addEventListener('pointerup', () => {
-      dragging = false;
-    });
+    const finish = (e) => {
+      if (!down) return;
+      const d = down;
+      down = null;
+      if (!d.moved) onMapClick(d.pts[0]);
+      else if (d.mode === 'lasso') {
+        if (d.pts.length < 5) onMapClick(d.pts[0]);
+        else onLasso(d.pts, lassoEl);
+      }
+      lassoEl = null;
+    };
+    dom.mapWrapper.addEventListener('pointerup', finish);
+    dom.mapWrapper.addEventListener('pointercancel', () => { down = null; dom.layerDraw.innerHTML = ''; });
+
+    dom.mapWrapper.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const [vx, vy] = clientToView(e);
+      zoomAt(vx, vy, e.deltaY < 0 ? 1.18 : 1 / 1.18);
+    }, { passive: false });
+
+    dom.zoomIn.addEventListener('click', () => zoomAt(MAP_W / 2, MAP_H / 2, 1.3));
+    dom.zoomOut.addEventListener('click', () => zoomAt(MAP_W / 2, MAP_H / 2, 1 / 1.3));
+    dom.zoomReset.addEventListener('click', resetZoom);
   }
 
-  function renderMapLabels() {
-    const SVG_NS = 'http://www.w3.org/2000/svg';
-    dom.layerLabels.innerHTML = '';
+  function drawMarker(p, ok, ringTarget) {
+    dom.layerDraw.innerHTML = '';
+    const g = el('g', { class: 'fade-out' }, dom.layerDraw);
+    if (ringTarget) el('circle', { cx: p[0], cy: p[1], r: TOL, class: 'tol-ring' }, g);
+    el('circle', { cx: p[0], cy: p[1], r: 5 / state.zoom + 1.5, class: `click-marker ${ok ? 'ok' : 'bad'}` }, g);
+  }
 
-    const frag = document.createDocumentFragment();
-    const showInLearn = state.stage === 'learn' && state.learnTab === 'list' && !state.revealMode;
-    const showSelectedReveal = state.stage === 'learn' && state.learnTab === 'list' && state.revealMode && state.selectedIso;
-    const showFlashcardBack = state.stage === 'learn' && state.learnTab === 'cards' && state.fcRevealed && state.fcQueue[state.fcIndex];
+  // ==================== RENDERING ====================
+  function learnItems() { return itemsFor(state.learnCats, state.learnRegion); }
 
-    for (const country of COUNTRIES) {
-      const geo = MAP_DATA.active[country.iso];
-      if (!geo) continue;
+  function renderMap() {
+    renderCountryStyles();
+    renderFeatures();
+    renderLabels();
+    dom.mapWrapper.classList.toggle('mode-point', lassoAllowed());
+  }
 
-      let showName = false;
-      let showCap = false;
-      let dimmed = false;
-
-      if (showInLearn) {
-        showName = state.showNames;
-        showCap = state.showCapitals;
-        dimmed = state.learnRegion !== 'Alle' && country.region !== state.learnRegion;
-      } else if (showSelectedReveal && country.iso === state.selectedIso) {
-        showName = true;
-        showCap = true;
-      } else if (showFlashcardBack && country.iso === state.fcQueue[state.fcIndex]) {
-        showName = true;
-        showCap = true;
-      } else if (state.stage === 'test' && state.quiz && state.quiz.solved[country.iso]) {
-        // Show solved label on map in test mode (Seterra style!)
-        showName = true;
-        showCap = state.testMode !== 'map-country';
+  function renderCountryStyles() {
+    const q = state.quiz;
+    for (const c of COUNTRIES) {
+      const path = pathByIso[c.iso];
+      if (!path) continue;
+      const cls = ['country-active'];
+      const cid = 'c:' + c.iso;
+      if (state.stage === 'learn') {
+        const show = state.learnCats.has('laender');
+        const inRegion = state.learnRegion === 'Alle' || c.region === state.learnRegion;
+        if (!show) cls.push('neutral');
+        if (!inRegion) cls.push('dimmed');
+        if (state.learnTab === 'cards') {
+          if (state.fcQueue[state.fcIndex] === cid) cls.push('flashcard-target');
+        } else if (state.selectedId === cid) cls.push('selected');
+      } else if (q) {
+        const inPool = q.poolSet.has(cid) || (state.testMode === 'capital' && q.poolSet.has('cap:' + c.iso));
+        if (!inPool) cls.push('neutral');
+        const solvedKey = state.testMode === 'capital' ? 'cap:' + c.iso : cid;
+        const grade = q.solved[solvedKey];
+        const current = q.currentId === solvedKey;
+        if (grade) cls.push(`solved-${grade}`);
+        else if (current && (state.testMode === 'name' || state.testMode === 'capital')) cls.push('flashcard-target');
+        else if (current && q.hintPulsing) cls.push('pulse-hint');
       }
+      path.setAttribute('class', cls.join(' '));
+    }
+  }
 
-      if (!showName && !showCap) continue;
+  function renderFeatures() {
+    dom.layerFeatBelow.innerHTML = '';
+    dom.layerFeatAbove.innerHTML = '';
+    const list = []; // [item, cls]
+    const q = state.quiz;
 
-      const g = document.createElementNS(SVG_NS, 'g');
-      if (dimmed) g.setAttribute('class', 'map-label-dimmed');
-
-      if (showName && showCap) {
-        const t1 = document.createElementNS(SVG_NS, 'text');
-        t1.setAttribute('x', geo.labelX);
-        t1.setAttribute('y', geo.labelY - 5);
-        t1.setAttribute('class', 'map-label-name');
-        t1.textContent = country.name;
-        g.appendChild(t1);
-
-        const t2 = document.createElementNS(SVG_NS, 'text');
-        t2.setAttribute('x', geo.labelX);
-        t2.setAttribute('y', geo.labelY + 7);
-        t2.setAttribute('class', 'map-label-capital');
-        t2.textContent = country.capital;
-        g.appendChild(t2);
-      } else if (showName) {
-        const t1 = document.createElementNS(SVG_NS, 'text');
-        t1.setAttribute('x', geo.labelX);
-        t1.setAttribute('y', geo.labelY);
-        t1.setAttribute('class', 'map-label-name');
-        t1.textContent = country.name;
-        g.appendChild(t1);
-      } else if (showCap) {
-        const t2 = document.createElementNS(SVG_NS, 'text');
-        t2.setAttribute('x', geo.labelX);
-        t2.setAttribute('y', geo.labelY);
-        t2.setAttribute('class', 'map-label-capital');
-        t2.textContent = country.capital;
-        g.appendChild(t2);
+    if (state.stage === 'learn') {
+      const target = state.learnTab === 'cards' ? state.fcQueue[state.fcIndex] : null;
+      for (const it of learnItems()) {
+        if (it.kind === 'country') continue;
+        let cls = '';
+        if (target === it.id) cls = 'feat-target';
+        else if (state.learnTab === 'list' && state.selectedId === it.id) cls = 'feat-selected';
+        list.push([it, cls]);
       }
-
-      frag.appendChild(g);
+      // keep target visible in flashcards even if its category filter changed
+      if (target && ITEM_BY_ID[target] && ITEM_BY_ID[target].kind !== 'country' && !list.some(([i]) => i.id === target)) {
+        list.push([ITEM_BY_ID[target], 'feat-target']);
+      }
+    } else if (q) {
+      for (const id of q.pool) {
+        const it = ITEM_BY_ID[id];
+        if (it.kind === 'country' || state.testMode === 'capital') continue;
+        if (q.solved[id]) list.push([it, '']);
+        else if (id === q.currentId) {
+          if (state.testMode === 'name') list.push([it, 'feat-target']);
+          else if (q.hintPulsing) list.push([it, 'feat-reveal']);
+        }
+      }
     }
 
+    // draw larger shapes first so small ones stay on top
+    list.sort((a, b) => itemMaxDim(b[0]) - itemMaxDim(a[0]));
+    for (const [it, cls] of list) {
+      const parent = it.cat === 'meere' && it.geo && it.geo.kind === 'area' ? dom.layerFeatBelow : dom.layerFeatAbove;
+      parent.appendChild(drawItemShape(it, cls));
+    }
+  }
+
+  function renderLabels() {
+    dom.layerLabels.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    const add = (item, cls) => {
+      const pos = itemLabelPos(item);
+      const t = el('text', { x: pos.x, y: pos.y, 'text-anchor': pos.anchor });
+      if (item.kind === 'country') t.setAttribute('class', `map-label-name ${cls || ''}`);
+      else t.setAttribute('class', `map-label-feat lbl-${item.cat} ${cls || ''}`);
+      t.textContent = item.name;
+      frag.appendChild(t);
+    };
+
+    if (state.stage === 'learn') {
+      if (state.learnTab === 'list') {
+        if (state.revealMode) {
+          if (state.selectedId) add(ITEM_BY_ID[state.selectedId]);
+        } else if (state.showNames) {
+          for (const it of learnItems()) add(it);
+        }
+      } else if (state.fcRevealed && state.fcQueue[state.fcIndex]) {
+        add(ITEM_BY_ID[state.fcQueue[state.fcIndex]]);
+      }
+    } else if (state.quiz) {
+      const q = state.quiz;
+      for (const [id, grade] of Object.entries(q.solved)) {
+        const it = ITEM_BY_ID[id];
+        if (state.testMode === 'capital') {
+          add(ITEM_BY_ID['c:' + it.iso]);
+        } else add(it, it.kind === 'country' ? '' : `lbl-g${grade}`);
+      }
+    }
     dom.layerLabels.appendChild(frag);
   }
 
-  function renderMapStyles() {
-    for (const country of COUNTRIES) {
-      const path = pathByIso[country.iso];
-      if (!path) continue;
-      path.className.baseVal = 'country-active';
-
-      if (state.stage === 'learn') {
-        const inRegion = state.learnRegion === 'Alle' || country.region === state.learnRegion;
-        if (!inRegion) {
-          path.classList.add('dimmed');
-        }
-        if (state.learnTab === 'cards') {
-          const currentFcIso = state.fcQueue[state.fcIndex];
-          if (currentFcIso && country.iso === currentFcIso) {
-            path.classList.add('flashcard-target');
-          }
-        } else if (state.selectedIso === country.iso) {
-          path.classList.add('selected');
-        }
-      } else if (state.stage === 'test' && state.quiz) {
-        const q = state.quiz;
-        const inPool = q.poolSet.has(country.iso);
-        if (!inPool) {
-          path.classList.add('dimmed');
-        }
-        const solvedGrade = q.solved[country.iso];
-        if (solvedGrade) {
-          path.classList.add(`solved-${solvedGrade}`);
-        } else if (q.currentIso === country.iso) {
-          if (state.testMode === 'capital-quiz') {
-            path.classList.add('flashcard-target');
-          } else if (q.hintPulsing) {
-            path.classList.add('pulse-hint');
-          }
-        }
-      }
-    }
-
-    renderMapLabels();
-  }
-
-  // ==================== REGION PILLS ====================
-  function renderRegionPills(container, activeRegion, onSelect) {
+  // ==================== CHIPS & PILLS ====================
+  function renderCatChips(container, set, onChange) {
     container.innerHTML = '';
-    for (const reg of REGIONS) {
-      const count = getCountriesByRegion(reg.id).length;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `region-pill${activeRegion === reg.id ? ' active' : ''}`;
-      btn.textContent = `${reg.label} (${count})`;
-      btn.addEventListener('click', () => onSelect(reg.id));
-      container.appendChild(btn);
+    for (const c of CATS) {
+      const count = ITEMS.filter((i) => i.cat === c.id).length;
+      const on = set.has(c.id);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `cat-chip${on ? ' on' : ''}`;
+      b.title = c.label;
+      b.innerHTML = `<span class="chip-check">${on ? '✓' : ''}</span>${c.icon} ${esc(c.short || c.label)} <span style="opacity:.6">(${count})</span>`;
+      b.addEventListener('click', () => {
+        if (on && set.size === 1) { showToast('Mindestens eine Kategorie muss ausgewählt sein', 'info', 1500); return; }
+        if (on) set.delete(c.id); else set.add(c.id);
+        saveState();
+        onChange();
+      });
+      container.appendChild(b);
     }
   }
 
-  // ==================== STAGE SWITCHING ====================
+  function renderRegionPills(container, active, onSelect) {
+    container.innerHTML = '';
+    for (const r of REGIONS) {
+      const n = r.id === 'Alle' ? COUNTRIES.length : COUNTRIES.filter((c) => c.region === r.id).length;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `region-pill${active === r.id ? ' active' : ''}`;
+      b.textContent = `${r.label} (${n})`;
+      b.addEventListener('click', () => onSelect(r.id));
+      container.appendChild(b);
+    }
+  }
+
+  // ==================== STAGE ====================
   function setStage(stage) {
     state.stage = stage;
     dom.tabLearn.classList.toggle('active', stage === 'learn');
@@ -523,180 +566,126 @@
     dom.legendLearn.classList.toggle('hidden', stage !== 'learn');
     dom.legendTest.classList.toggle('hidden', stage !== 'test');
     dom.summaryOverlay.classList.add('hidden');
-
-    if (stage === 'learn') {
-      stopQuizTimer();
-      renderLearnUI();
-    } else {
-      startQuiz(state.testRegion);
-    }
+    dom.layerDraw.innerHTML = '';
+    if (stage === 'learn') { stopTimer(); state.quiz = null; renderLearnUI(); }
+    else startQuiz();
   }
 
-  // ==================== LEARN MODE ====================
+  // ==================== LEARN ====================
   function renderLearnBanner() {
     if (state.learnTab === 'cards') {
-      const iso = state.fcQueue[state.fcIndex];
-      const total = state.fcQueue.length;
-      dom.mapBanner.innerHTML = iso
-        ? `<div class="banner-prompt">
-             <span class="banner-label">Lernkarten-Modus:</span>
-             <span class="banner-target">${state.fcRevealed ? `${COUNTRY_BY_ISO[iso].name} — ${COUNTRY_BY_ISO[iso].capital}` : 'Welches Land leuchtet gelb?'}</span>
-           </div>
-           <span class="banner-sub">Noch ${total - state.fcIndex} Karten</span>`
-        : `<div class="banner-prompt">
-             <span class="banner-target">Alle Lernkarten geschafft! 🎉</span>
-           </div>`;
+      const id = state.fcQueue[state.fcIndex];
+      if (!id) { dom.mapBanner.innerHTML = '<div class="banner-prompt"><span class="banner-target">Alle Lernkarten geschafft! 🎉</span></div>'; return; }
+      const it = ITEM_BY_ID[id];
+      dom.mapBanner.innerHTML = `<div class="banner-prompt"><span class="banner-label">Lernkarten:</span>
+        <span class="banner-target">${state.fcRevealed ? esc(it.name) : 'Was ist gelb markiert?'}</span></div>
+        <span class="banner-sub">${catLabel(it.cat)} · noch ${state.fcQueue.length - state.fcIndex}</span>`;
       return;
     }
-
-    if (state.revealMode) {
-      dom.mapBanner.innerHTML = `
-        <div class="banner-prompt">
-          <span class="banner-label">Aufdecken-Modus:</span>
-          <span class="banner-target">Klicke ein grünes Land zum Aufdecken</span>
-        </div>
-        <span class="banner-sub">Prüfe dich erst selbst, bevor du klickst!</span>`;
-    } else {
-      dom.mapBanner.innerHTML = `
-        <div class="banner-prompt">
-          <span class="banner-label">Lernmodus:</span>
-          <span class="banner-target">Präge dir Lage &amp; Hauptstädte ein</span>
-        </div>
-        <span class="banner-sub">Klicke ein Land für Merkhilfe &amp; Details</span>`;
-    }
+    dom.mapBanner.innerHTML = state.revealMode
+      ? `<div class="banner-prompt"><span class="banner-label">Aufdecken-Modus:</span><span class="banner-target">Klicke etwas auf der Karte an</span></div>
+         <span class="banner-sub">Erst selbst überlegen, dann klicken!</span>`
+      : `<div class="banner-prompt"><span class="banner-label">Lernmodus:</span><span class="banner-target">Präge dir alles gut ein</span></div>
+         <span class="banner-sub">Klicke auf Karte oder Liste für Merkhilfen</span>`;
   }
 
-  function renderSelectedCard() {
-    if (state.learnTab !== 'list' || !state.selectedIso) {
-      dom.selectedCountryCard.classList.add('hidden');
-      return;
-    }
-    const c = COUNTRY_BY_ISO[state.selectedIso];
-    if (!c) {
-      dom.selectedCountryCard.classList.add('hidden');
-      return;
-    }
-    const isLearned = state.learned.has(c.iso);
-    dom.selectedCountryCard.classList.remove('hidden');
-    dom.selectedCountryCard.innerHTML = `
-      <div class="info-card-top">
-        <div>
-          <div class="info-card-name">${c.name}${c.fullName !== c.name ? ` <span style="font-weight:500;font-size:0.82rem;color:#475569">(${c.fullName})</span>` : ''}</div>
-          <div class="info-card-cap">Hauptstadt: ${c.capital}</div>
-          ${c.capitalNote ? `<div class="info-card-note">${c.capitalNote}</div>` : ''}
-        </div>
-        <button id="card-learned-btn" class="learned-toggle${isLearned ? ' is-learned' : ''}" type="button">
-          ${isLearned ? '✓ Gelernt' : 'Als gelernt'}
-        </button>
-      </div>
-      <p class="info-card-hint">💡 ${c.hint}</p>
-    `;
-
-    const btn = document.getElementById('card-learned-btn');
-    if (btn) {
-      btn.addEventListener('click', () => {
-        toggleLearned(c.iso);
-        renderSelectedCard();
-        renderCountryList();
-      });
-    }
-  }
-
-  function toggleLearned(iso) {
-    if (state.learned.has(iso)) {
-      state.learned.delete(iso);
-    } else {
-      state.learned.add(iso);
-      playTone('ok');
-    }
+  function toggleLearned(id) {
+    if (state.learned.has(id)) state.learned.delete(id);
+    else { state.learned.add(id); playTone('ok'); }
     saveState();
     updateMasteryUI();
   }
 
-  function renderCountryList() {
-    const list = getCountriesByRegion(state.learnRegion);
-    dom.countryList.innerHTML = '';
+  function renderSelectedCard() {
+    const it = state.selectedId && ITEM_BY_ID[state.selectedId];
+    if (state.learnTab !== 'list' || !it) { dom.selectedCard.classList.add('hidden'); return; }
+    const learned = state.learned.has(it.id);
+    dom.selectedCard.classList.remove('hidden');
+    dom.selectedCard.innerHTML = `
+      <div class="info-card-top">
+        <div>
+          <div class="info-card-name">${esc(it.name)}</div>
+          <div class="info-card-cap">${esc(it.sub)}</div>
+          ${it.kind === 'country' && it.country.capitalNote ? `<div class="info-card-note">${esc(it.country.capitalNote)}</div>` : ''}
+          <span class="cat-tag">${catLabel(it.cat)}</span>
+        </div>
+        <button id="card-learned-btn" class="learned-toggle${learned ? ' is-learned' : ''}" type="button">${learned ? '✓ Gelernt' : 'Als gelernt'}</button>
+      </div>
+      <p class="info-card-hint">💡 ${esc(it.hint)}</p>`;
+    $('card-learned-btn').addEventListener('click', () => { toggleLearned(it.id); renderSelectedCard(); renderItemList(); });
+  }
 
-    for (const c of list) {
-      const li = document.createElement('li');
-      li.className = `country-row${state.selectedIso === c.iso ? ' selected' : ''}`;
-
-      const main = document.createElement('div');
-      main.className = 'country-row-main';
-      main.innerHTML = `
-        <span class="country-row-name">${c.name}</span>
-        <span class="country-row-sub">${c.capital} · ${c.region}</span>
-      `;
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      const learned = state.learned.has(c.iso);
-      btn.className = `learned-toggle${learned ? ' is-learned' : ''}`;
-      btn.textContent = learned ? '✓ Gelernt' : 'Lernen';
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        toggleLearned(c.iso);
-        renderCountryList();
-        renderSelectedCard();
-      });
-
-      li.addEventListener('click', () => {
-        state.selectedIso = state.selectedIso === c.iso ? null : c.iso;
-        renderSelectedCard();
-        renderCountryList();
-        renderMapStyles();
-      });
-
-      li.appendChild(main);
-      li.appendChild(btn);
-      dom.countryList.appendChild(li);
+  function selectItem(id) {
+    state.selectedId = id;
+    renderSelectedCard();
+    renderItemList();
+    renderMap();
+    if (id && state.revealMode) {
+      const it = ITEM_BY_ID[id];
+      showToast(it.kind === 'country' ? `${it.name} — Hauptstadt: ${it.country.capital}` : it.name, 'info', 2200);
     }
   }
 
-  // ==================== FLASHCARDS ====================
+  function renderItemList() {
+    dom.itemList.innerHTML = '';
+    const items = learnItems();
+    if (!items.length) { dom.itemList.innerHTML = '<div class="empty-note">Keine Begriffe in dieser Auswahl.</div>'; return; }
+    for (const c of CATS) {
+      const group = items.filter((i) => i.cat === c.id);
+      if (!group.length) continue;
+      const wrap = document.createElement('div');
+      wrap.className = 'item-group';
+      const learnedN = group.filter((i) => state.learned.has(i.id)).length;
+      wrap.innerHTML = `<div class="item-group-title"><span>${c.icon} ${esc(c.label)}</span><span>${learnedN}/${group.length} ✓</span></div>`;
+      const ul = document.createElement('ul');
+      for (const it of group) {
+        const li = document.createElement('li');
+        li.className = `country-row${state.selectedId === it.id ? ' selected' : ''}`;
+        const sub = it.kind === 'country' ? `${it.country.capital} · ${it.region}` : it.kind === 'capital' ? `Hauptstadt von ${it.country.name}` : '';
+        li.innerHTML = `<div class="country-row-main"><span class="country-row-name">${esc(it.name)}</span>${sub ? `<span class="country-row-sub">${esc(sub)}</span>` : ''}</div>`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const learned = state.learned.has(it.id);
+        btn.className = `learned-toggle${learned ? ' is-learned' : ''}`;
+        btn.textContent = learned ? '✓ Gelernt' : 'Lernen';
+        btn.addEventListener('click', (e) => { e.stopPropagation(); toggleLearned(it.id); renderItemList(); renderSelectedCard(); });
+        li.addEventListener('click', () => selectItem(state.selectedId === it.id ? null : it.id));
+        li.appendChild(btn);
+        ul.appendChild(li);
+      }
+      wrap.appendChild(ul);
+      dom.itemList.appendChild(wrap);
+    }
+  }
+
   function initFlashcards() {
-    const list = getCountriesByRegion(state.learnRegion);
-    state.fcQueue = shuffle(list.map((c) => c.iso));
+    state.fcQueue = shuffle(learnItems().map((i) => i.id));
     state.fcIndex = 0;
     state.fcRevealed = false;
-    state.fcTotalInitial = state.fcQueue.length;
     renderFlashcardUI();
   }
 
   function renderFlashcardUI() {
-    const hasCard = state.fcIndex < state.fcQueue.length;
-    dom.flashcardBox.classList.toggle('hidden', !hasCard);
-    dom.fcDone.classList.toggle('hidden', hasCard);
-
-    if (!hasCard) {
-      dom.fcCounter.textContent = 'Alle Karten erledigt!';
-      renderLearnBanner();
-      renderMapStyles();
-      return;
-    }
-
-    const iso = state.fcQueue[state.fcIndex];
-    const c = COUNTRY_BY_ISO[iso];
-    dom.fcCounter.textContent = `Karte ${state.fcIndex + 1} / ${state.fcQueue.length}`;
-
-    dom.fcFront.classList.toggle('hidden', state.fcRevealed);
-    dom.fcBack.classList.toggle('hidden', !state.fcRevealed);
-
-    if (state.fcRevealed) {
-      dom.fcName.textContent = c.name;
-      dom.fcCapital.textContent = c.capital;
-      if (c.capitalNote) {
-        dom.fcCapitalNote.textContent = c.capitalNote;
-        dom.fcCapitalNote.classList.remove('hidden');
-      } else {
-        dom.fcCapitalNote.classList.add('hidden');
+    const has = state.fcIndex < state.fcQueue.length;
+    dom.flashcardBox.classList.toggle('hidden', !has);
+    dom.fcDone.classList.toggle('hidden', has);
+    if (has) {
+      const it = ITEM_BY_ID[state.fcQueue[state.fcIndex]];
+      dom.fcCounter.textContent = `Karte ${state.fcIndex + 1} / ${state.fcQueue.length}`;
+      dom.fcBadge.textContent = it.kind === 'country' ? 'Welches Land ist markiert? (+ Hauptstadt)' : it.kind === 'capital' ? 'Welche Hauptstadt ist markiert?' : `Was ist markiert? · ${catLabel(it.cat)}`;
+      dom.fcFront.classList.toggle('hidden', state.fcRevealed);
+      dom.fcBack.classList.toggle('hidden', !state.fcRevealed);
+      if (state.fcRevealed) {
+        dom.fcName.textContent = it.name;
+        dom.fcSub.textContent = it.sub;
+        const note = it.kind === 'country' ? it.country.capitalNote : it.note;
+        dom.fcNote.textContent = note || '';
+        dom.fcNote.classList.toggle('hidden', !note);
+        dom.fcHint.textContent = `💡 ${it.hint}`;
       }
-      dom.fcRegion.textContent = c.region;
-      dom.fcHint.textContent = `💡 ${c.hint}`;
-    }
-
+    } else dom.fcCounter.textContent = 'Alle Karten erledigt!';
     renderLearnBanner();
-    renderMapStyles();
+    renderMap();
   }
 
   function renderLearnUI() {
@@ -704,101 +693,113 @@
     dom.subtabCards.classList.toggle('active', state.learnTab === 'cards');
     dom.learnListView.classList.toggle('hidden', state.learnTab !== 'list');
     dom.learnCardsView.classList.toggle('hidden', state.learnTab !== 'cards');
+    dom.learnToggles.classList.toggle('hidden', state.learnTab !== 'list');
 
-    renderRegionPills(dom.learnRegions, state.learnRegion, (regionId) => {
-      state.learnRegion = regionId;
-      if (state.learnTab === 'cards') {
-        initFlashcards();
-      } else {
-        renderLearnUI();
-      }
-    });
+    const onFilterChange = () => {
+      if (state.selectedId && !learnItems().some((i) => i.id === state.selectedId)) state.selectedId = null;
+      if (state.learnTab === 'cards') initFlashcards();
+      renderLearnUI();
+    };
+    renderCatChips(dom.learnCats, state.learnCats, onFilterChange);
+    dom.learnRegionWrap.classList.toggle('hidden', !usesRegion(state.learnCats));
+    renderRegionPills(dom.learnRegions, state.learnRegion, (r) => { state.learnRegion = r; onFilterChange(); });
 
     if (state.learnTab === 'list') {
       renderSelectedCard();
-      renderCountryList();
+      renderItemList();
       renderLearnBanner();
-      renderMapStyles();
+      renderMap();
     } else {
-      if (state.fcQueue.length === 0) {
-        initFlashcards();
-      } else {
-        renderFlashcardUI();
+      dom.selectedCard.classList.add('hidden');
+      if (!state.fcQueue.length) initFlashcards();
+      else renderFlashcardUI();
+    }
+  }
+
+  function learnClick(p) {
+    if (state.learnTab !== 'list') return;
+    const items = learnItems();
+    const labelsShown = state.showNames && !state.revealMode;
+    // 1) labels
+    if (labelsShown) {
+      let best = null, bd = 16;
+      for (const it of items) {
+        const pos = itemLabelPos(it);
+        const d = dist(p, [pos.x, pos.y]);
+        if (d < bd) { bd = d; best = it; }
       }
+      if (best) return selectItem(best.id);
     }
+    // 2) points & lines nearby
+    let best = null, bd = 14 / state.zoom + 4;
+    for (const it of items) {
+      if (it.kind === 'country' || it.geo.kind === 'area') continue;
+      const d = itemDistance(it, p);
+      if (d < bd) { bd = d; best = it; }
+    }
+    if (best) return selectItem(best.id);
+    // 3) small areas (lakes, highlands…) before countries, big areas after
+    const areas = items.filter((it) => it.kind !== 'country' && it.geo.kind === 'area' && itemDistance(it, p) === 0)
+      .sort((a, b) => itemMaxDim(a) - itemMaxDim(b));
+    if (areas.length && itemMaxDim(areas[0]) < 90) return selectItem(areas[0].id);
+    if (state.learnCats.has('laender')) {
+      const c = countryAt(p);
+      if (c && items.some((i) => i.id === 'c:' + c.iso)) return selectItem('c:' + c.iso);
+    }
+    if (areas.length) return selectItem(areas[0].id);
+    selectItem(null);
   }
 
-  // ==================== TEST MODE ====================
-  let quizTimerHandle = null;
-
-  function stopQuizTimer() {
-    if (quizTimerHandle) {
-      clearInterval(quizTimerHandle);
-      quizTimerHandle = null;
-    }
-  }
-
-  function startQuizTimer() {
-    stopQuizTimer();
-    quizTimerHandle = setInterval(() => {
-      if (!state.quiz || state.quiz.finished) return;
-      state.quiz.elapsedSec = Math.floor((Date.now() - state.quiz.startedAt) / 1000);
-      dom.statTime.textContent = formatTime(state.quiz.elapsedSec);
+  // ==================== TEST ====================
+  let timer = null;
+  function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
+  function startTimer() {
+    stopTimer();
+    timer = setInterval(() => {
+      const q = state.quiz;
+      if (!q || q.finished) return;
+      q.elapsedSec = Math.floor((Date.now() - q.startedAt) / 1000);
+      dom.statTime.textContent = formatTime(q.elapsedSec);
     }, 500);
   }
 
-  function startQuiz(regionId, customIsos = null) {
-    state.testRegion = regionId;
-    const poolCountries = customIsos
-      ? customIsos.map((iso) => COUNTRY_BY_ISO[iso]).filter(Boolean)
-      : getCountriesByRegion(regionId);
+  function buildPool() {
+    if (state.testMode === 'capital') {
+      return COUNTRIES.filter((c) => state.testRegion === 'Alle' || c.region === state.testRegion).map((c) => 'cap:' + c.iso);
+    }
+    return itemsFor(state.testCats, state.testRegion).map((i) => i.id);
+  }
 
-    const queue = shuffle(poolCountries.map((c) => c.iso));
+  function startQuiz(customIds) {
+    const pool = customIds || buildPool();
+    const queue = shuffle(pool);
     state.quiz = {
-      pool: poolCountries.map((c) => c.iso),
-      poolSet: new Set(poolCountries.map((c) => c.iso)),
-      queue,
-      currentIndex: 0,
-      currentIso: queue[0] || null,
-      attemptsForCurrent: 0,
-      hintPulsing: false,
-      usedRevealForCurrent: false,
-      solved: {}, // iso -> grade (1,2,3,4)
-      solvedHistory: [], // { iso, grade }
-      totalAttempts: 0,
-      totalCorrect: 0,
-      streak: 0,
-      startedAt: Date.now(),
-      elapsedSec: 0,
-      finished: false,
-      isMistakeRetry: Boolean(customIsos),
+      pool, poolSet: new Set(pool), queue, currentIndex: 0, currentId: queue[0] || null,
+      attempts: 0, hintPulsing: false, usedReveal: false, solved: {}, history: [],
+      totalAttempts: 0, totalCorrect: 0, streak: 0, startedAt: Date.now(), elapsedSec: 0,
+      finished: false, isRetry: Boolean(customIds),
     };
-
     state.cqAwaitingNext = false;
     dom.summaryOverlay.classList.add('hidden');
     dom.helperHintText.classList.add('hidden');
     dom.cqFeedback.classList.add('hidden');
-
+    dom.layerDraw.innerHTML = '';
+    resetZoom();
     renderTestControls();
-    renderQuizState();
-    startQuizTimer();
+    renderQuiz();
+    startTimer();
   }
 
   function renderTestControls() {
-    // Mode buttons
-    dom.testModeSelector.querySelectorAll('.mode-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.testmode === state.testMode);
-    });
-
-    // Region pills
-    renderRegionPills(dom.testRegions, state.testRegion, (regionId) => {
-      startQuiz(regionId);
-    });
-
-    const isCapQuiz = state.testMode === 'capital-quiz';
-    dom.capitalQuizBox.classList.toggle('hidden', !isCapQuiz);
-    dom.mapQuizHelper.classList.toggle('hidden', isCapQuiz);
-
+    dom.testModeSelector.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.testmode === state.testMode));
+    const isCap = state.testMode === 'capital';
+    dom.testCatBlock.classList.toggle('hidden', isCap);
+    renderCatChips(dom.testCats, state.testCats, () => startQuiz());
+    dom.testRegionWrap.classList.toggle('hidden', !(isCap || usesRegion(state.testCats)));
+    renderRegionPills(dom.testRegions, state.testRegion, (r) => { state.testRegion = r; startQuiz(); });
+    const answer = state.testMode !== 'point';
+    dom.answerBox.classList.toggle('hidden', !answer);
+    dom.mapQuizHelper.classList.toggle('hidden', answer);
     dom.cqStyleMc.classList.toggle('active', state.cqStyle === 'mc');
     dom.cqStyleType.classList.toggle('active', state.cqStyle === 'type');
     dom.cqMcWrap.classList.toggle('hidden', state.cqStyle !== 'mc');
@@ -807,43 +808,32 @@
 
   function renderTestBanner() {
     const q = state.quiz;
-    if (!q || !q.currentIso) {
-      dom.mapBanner.innerHTML = `<div class="banner-prompt"><span class="banner-target">Runde abgeschlossen!</span></div>`;
+    if (!q || !q.currentId) {
+      dom.mapBanner.innerHTML = q && !q.queue.length
+        ? '<div class="banner-prompt"><span class="banner-target">Keine Begriffe ausgewählt</span></div>'
+        : '<div class="banner-prompt"><span class="banner-target">Runde abgeschlossen!</span></div>';
       return;
     }
-
-    const c = COUNTRY_BY_ISO[q.currentIso];
-    if (state.testMode === 'map-country') {
-      dom.mapBanner.innerHTML = `
-        <div class="banner-prompt">
-          <span class="banner-label">Klicke auf:</span>
-          <span class="banner-target">${c.name}</span>
-        </div>
-        <span class="banner-sub">${q.currentIndex + 1} von ${q.queue.length}</span>`;
-    } else if (state.testMode === 'map-capital') {
-      dom.mapBanner.innerHTML = `
-        <div class="banner-prompt">
-          <span class="banner-label">Wo liegt die Hauptstadt:</span>
-          <span class="banner-target">${c.capital}</span>
-        </div>
-        <span class="banner-sub">${q.currentIndex + 1} von ${q.queue.length}</span>`;
+    const it = ITEM_BY_ID[q.currentId];
+    const pos = `${q.currentIndex + 1} von ${q.queue.length}`;
+    if (state.testMode === 'point') {
+      const label = it.kind === 'country' ? 'Klicke auf das Land:' : it.kind === 'capital' ? 'Zeige die Hauptstadt:' : 'Zeige:';
+      dom.mapBanner.innerHTML = `<div class="banner-prompt"><span class="banner-label">${label}</span><span class="banner-target">${esc(it.name)}</span></div>
+        <span class="banner-sub">${catLabel(it.cat)} · ${pos}</span>`;
+    } else if (state.testMode === 'name') {
+      dom.mapBanner.innerHTML = `<div class="banner-prompt"><span class="banner-label">Was ist gelb markiert?</span><span class="banner-target">${catLabel(it.cat)}</span></div>
+        <span class="banner-sub">${pos}</span>`;
     } else {
-      dom.mapBanner.innerHTML = `
-        <div class="banner-prompt">
-          <span class="banner-label">Hauptstadt gesucht für:</span>
-          <span class="banner-target">${c.name}</span>
-        </div>
-        <span class="banner-sub">Das markierte Land leuchtet gelb</span>`;
+      dom.mapBanner.innerHTML = `<div class="banner-prompt"><span class="banner-label">Hauptstadt von:</span><span class="banner-target">${esc(it.country.name)}</span></div>
+        <span class="banner-sub">${pos}</span>`;
     }
   }
 
   function renderStats() {
     const q = state.quiz;
     if (!q) return;
-    const solvedCount = Object.keys(q.solved).length;
-    dom.statProgress.textContent = `${solvedCount} / ${q.queue.length}`;
-    const acc = q.totalAttempts > 0 ? Math.round((q.totalCorrect / q.totalAttempts) * 100) : 100;
-    dom.statAccuracy.textContent = `${acc}%`;
+    dom.statProgress.textContent = `${Object.keys(q.solved).length} / ${q.queue.length}`;
+    dom.statAccuracy.textContent = `${q.totalAttempts ? Math.round((q.totalCorrect / q.totalAttempts) * 100) : 100}%`;
     dom.statTime.textContent = formatTime(q.elapsedSec);
     dom.statStreak.textContent = `🔥 ${q.streak}`;
   }
@@ -851,46 +841,44 @@
   function renderSolvedLog() {
     const q = state.quiz;
     dom.solvedLog.innerHTML = '';
-    if (!q || q.solvedHistory.length === 0) {
-      dom.solvedLog.innerHTML = '<li class="solved-empty">Noch kein Land gelöst – leg los!</li>';
-      return;
-    }
-
-    const recent = q.solvedHistory.slice(-8).reverse();
+    if (!q || !q.history.length) { dom.solvedLog.innerHTML = '<li class="solved-empty">Noch nichts gelöst – leg los!</li>'; return; }
     const labels = { 1: '1. Versuch', 2: '2. Versuch', 3: '3. Versuch', 4: 'Geübt' };
-    for (const entry of recent) {
-      const c = COUNTRY_BY_ISO[entry.iso];
+    for (const h of q.history.slice(-8).reverse()) {
+      const it = ITEM_BY_ID[h.id];
+      const sub = it.kind === 'country' ? it.country.capital : it.kind === 'capital' ? it.country.name : CAT_BY_ID[it.cat].short || CAT_BY_ID[it.cat].label;
       const li = document.createElement('li');
       li.className = 'solved-item';
-      li.innerHTML = `
-        <span><strong>${c.name}</strong> <span style="color:#64748b">(${c.capital})</span></span>
-        <span class="solved-badge badge-try${entry.grade}">${labels[entry.grade]}</span>
-      `;
+      li.innerHTML = `<span><strong>${esc(it.name)}</strong> <span style="color:#64748b">(${esc(sub)})</span></span><span class="solved-badge badge-try${h.grade}">${labels[h.grade]}</span>`;
       dom.solvedLog.appendChild(li);
     }
   }
 
-  function renderCapitalQuizQuestion() {
+  function renderAnswerQuestion() {
     const q = state.quiz;
-    if (!q || !q.currentIso || state.testMode !== 'capital-quiz') return;
-
-    const target = COUNTRY_BY_ISO[q.currentIso];
-    dom.cqCountryName.textContent = target.name;
-    dom.cqFeedback.classList.add('hidden');
+    if (!q || !q.currentId || state.testMode === 'point') return;
+    const it = ITEM_BY_ID[q.currentId];
     state.cqAwaitingNext = false;
-
+    dom.cqFeedback.classList.add('hidden');
+    if (state.testMode === 'capital') {
+      dom.cqLabel.textContent = 'Wie heißt die Hauptstadt von:';
+      dom.cqPrompt.textContent = it.country.name;
+    } else {
+      dom.cqLabel.textContent = 'Was ist auf der Karte gelb markiert?';
+      dom.cqPrompt.textContent = catLabel(it.cat);
+    }
     if (state.cqStyle === 'mc') {
-      const distractors = shuffle(COUNTRIES.filter((c) => c.iso !== target.iso)).slice(0, 3);
-      const options = shuffle([target, ...distractors]);
+      const same = shuffle(ITEMS.filter((i) => i.cat === it.cat && i.id !== it.id && i.name !== it.name));
+      const others = shuffle(ITEMS.filter((i) => i.cat !== it.cat && i.kind === 'feature' && i.name !== it.name));
+      const distractors = [...same, ...others].filter((v, i, a) => a.findIndex((x) => x.name === v.name) === i).slice(0, 3);
+      const options = shuffle([it, ...distractors]);
       dom.cqMcWrap.innerHTML = '';
       options.forEach((opt, idx) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'cq-option-btn';
-        btn.dataset.iso = opt.iso;
-        btn.innerHTML = `<span class="opt-key">${idx + 1}</span><span>${opt.capital}</span>`;
-        btn.addEventListener('click', () => handleCapitalMcAnswer(opt.iso, btn));
-        dom.cqMcWrap.appendChild(btn);
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cq-option-btn';
+        b.innerHTML = `<span class="opt-key">${idx + 1}</span><span>${esc(opt.name)}</span>`;
+        b.addEventListener('click', () => answerMc(opt, b));
+        dom.cqMcWrap.appendChild(b);
       });
     } else {
       dom.cqTypeInput.value = '';
@@ -901,193 +889,197 @@
     }
   }
 
-  function renderQuizState() {
+  function renderQuiz() {
     renderTestBanner();
     renderStats();
     renderSolvedLog();
-    renderMapStyles();
-    if (state.testMode === 'capital-quiz') {
-      renderCapitalQuizQuestion();
-    }
+    renderMap();
+    renderAnswerQuestion();
   }
 
-  function advanceQuiz(grade) {
+  function advance(grade) {
     const q = state.quiz;
-    const iso = q.currentIso;
-    q.solved[iso] = grade;
-    q.solvedHistory.push({ iso, grade });
+    q.solved[q.currentId] = grade;
+    q.history.push({ id: q.currentId, grade });
     q.currentIndex += 1;
-    q.attemptsForCurrent = 0;
+    q.attempts = 0;
     q.hintPulsing = false;
-    q.usedRevealForCurrent = false;
+    q.usedReveal = false;
     dom.helperHintText.classList.add('hidden');
-
     if (q.currentIndex >= q.queue.length) {
-      q.currentIso = null;
+      q.currentId = null;
       q.finished = true;
-      stopQuizTimer();
+      stopTimer();
+      renderTestBanner();
       renderStats();
       renderSolvedLog();
-      renderMapStyles();
+      renderMap();
       showSummary();
     } else {
-      q.currentIso = q.queue[q.currentIndex];
-      renderQuizState();
+      q.currentId = q.queue[q.currentIndex];
+      renderQuiz();
     }
   }
 
-  function handleMapQuizClick(clickedIso) {
+  function registerCorrect(msg) {
     const q = state.quiz;
-    if (!q || q.finished || !q.currentIso) return;
-    if (state.testMode === 'capital-quiz') return;
-    if (!q.poolSet.has(clickedIso)) return;
-    if (q.solved[clickedIso]) {
-      const c = COUNTRY_BY_ISO[clickedIso];
-      showToast(`Bereits gelöst: ${c.name} (${c.capital})`, 'info', 1300);
+    q.totalAttempts += 1;
+    q.totalCorrect += 1;
+    const grade = q.usedReveal ? 4 : Math.min(4, q.attempts + 1);
+    q.streak = grade === 1 ? q.streak + 1 : 0;
+    playTone('ok');
+    showToast(msg, 'ok', 1500);
+    advance(grade);
+  }
+
+  function registerWrong(msg) {
+    const q = state.quiz;
+    q.totalAttempts += 1;
+    q.attempts += 1;
+    q.streak = 0;
+    playTone('wrong');
+    showToast(msg, 'wrong', 2000);
+    if (q.attempts >= 3 && !q.hintPulsing) {
+      q.hintPulsing = true;
+      showToast(`${msg} – die Lösung blinkt jetzt`, 'wrong', 2200);
+      renderMap();
+    }
+    renderStats();
+  }
+
+  const pct = (d) => Math.round((d / MAP_W) * 100);
+
+  function onMapClick(p) {
+    if (state.stage === 'learn') return learnClick(p);
+    const q = state.quiz;
+    if (!q || q.finished || !q.currentId || state.testMode !== 'point') return;
+    const it = ITEM_BY_ID[q.currentId];
+    if (it.kind === 'country') {
+      if (insideCountry(it.iso, p)) { drawMarker(p, true); registerCorrect(`✓ Richtig: ${it.name}!`); return; }
+      const c = countryAt(p);
+      if (c && q.solved['c:' + c.iso]) { showToast(`Bereits gelöst: ${c.name}`, 'info', 1300); return; }
+      drawMarker(p, false);
+      registerWrong(c ? `Das war ${c.name}` : 'Daneben – das ist keines deiner Länder');
       return;
     }
-
-    q.totalAttempts += 1;
-    const target = COUNTRY_BY_ISO[q.currentIso];
-
-    if (clickedIso === q.currentIso) {
-      q.totalCorrect += 1;
-      const grade = q.usedRevealForCurrent
-        ? 4
-        : Math.min(4, q.attemptsForCurrent + 1);
-      if (grade === 1) {
-        q.streak += 1;
-      } else {
-        q.streak = 0;
-      }
-      playTone('ok');
-      const okMsg =
-        state.testMode === 'map-capital'
-          ? `✓ Richtig! ${target.name} – ${target.capital}`
-          : `✓ Richtig: ${target.name}!`;
-      showToast(okMsg, 'ok', 1300);
-      advanceQuiz(grade);
+    const d = itemDistance(it, p);
+    if (d <= TOL) {
+      drawMarker(p, true);
+      registerCorrect(d === 0 ? `✓ Genau getroffen: ${it.name}!` : `✓ Richtig: ${it.name} (${pct(d)} % daneben)`);
     } else {
-      q.attemptsForCurrent += 1;
-      q.streak = 0;
-      playTone('wrong');
-
-      const clicked = COUNTRY_BY_ISO[clickedIso];
-      const wrongPath = pathByIso[clickedIso];
-      if (wrongPath) {
-        wrongPath.classList.add('wrong-flash');
-        setTimeout(() => wrongPath.classList.remove('wrong-flash'), 420);
-      }
-
-      const msg =
-        state.testMode === 'map-capital'
-          ? `Das war ${clicked.name} (${clicked.capital})`
-          : `Das war ${clicked.name}`;
-      showToast(msg, 'wrong', 1650);
-
-      if (q.attemptsForCurrent >= 3 && !q.hintPulsing) {
-        q.hintPulsing = true;
-        renderMapStyles();
-      }
-      renderStats();
+      drawMarker(p, false, true);
+      registerWrong(`Daneben – ${pct(d)} % entfernt (erlaubt: 10 %)`);
     }
   }
 
-  function handleCapitalMcAnswer(selectedIso, clickedBtn) {
+  function onLasso(pts, lassoEl) {
     const q = state.quiz;
-    if (!q || q.finished || !q.currentIso || state.cqAwaitingNext) return;
-    const target = COUNTRY_BY_ISO[q.currentIso];
-    q.totalAttempts += 1;
+    if (!q || !q.currentId) return;
+    const it = ITEM_BY_ID[q.currentId];
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    const centroid = [xs.reduce((a, b) => a + b, 0) / xs.length, ys.reduce((a, b) => a + b, 0) / ys.length];
+    const limit = Math.max(MAP_W * 0.3, itemMaxDim(it) * 1.6);
+    const finishLasso = (cls) => {
+      if (lassoEl) { lassoEl.classList.add(cls); lassoEl.parentNode && lassoEl.classList.add('fade-out'); }
+    };
+    if (size > limit) {
+      finishLasso('bad');
+      showToast('Kreis zu groß – bitte genauer einkreisen!', 'info', 1800);
+      return;
+    }
+    let hit;
+    if (it.kind === 'country') {
+      hit = insideCountry(it.iso, centroid) || itemAnchors(it).some((a) => pointInPoly(a, pts));
+    } else {
+      hit = itemDistance(it, centroid) <= TOL || itemAnchors(it).some((a) => pointInPoly(a, pts));
+    }
+    if (hit) {
+      finishLasso('ok');
+      registerCorrect(`✓ Richtig eingekreist: ${it.name}!`);
+    } else {
+      finishLasso('bad');
+      const d = it.kind === 'country' ? null : itemDistance(it, centroid);
+      registerWrong(d !== null && isFinite(d) ? `Daneben eingekreist – ${pct(d)} % entfernt` : 'Daneben eingekreist');
+    }
+  }
 
-    if (selectedIso === q.currentIso) {
-      q.totalCorrect += 1;
-      const grade = Math.min(4, q.attemptsForCurrent + 1);
+  function answerMc(opt, btn) {
+    const q = state.quiz;
+    if (!q || q.finished || !q.currentId || state.cqAwaitingNext) return;
+    const it = ITEM_BY_ID[q.currentId];
+    if (opt.id === it.id || opt.name === it.name) {
+      btn.classList.add('opt-correct');
+      dom.cqMcWrap.querySelectorAll('button').forEach((b) => (b.disabled = true));
+      showFeedback(true, `✓ Richtig! ${answerText(it)}`);
+      state.cqAwaitingNext = true;
+      const grade = Math.min(4, q.attempts + 1);
+      q.totalAttempts += 1; q.totalCorrect += 1;
       q.streak = grade === 1 ? q.streak + 1 : 0;
       playTone('ok');
-      clickedBtn.classList.add('opt-correct');
-      dom.cqMcWrap.querySelectorAll('button').forEach((b) => (b.disabled = true));
-      dom.cqFeedback.className = 'cq-feedback fb-ok';
-      dom.cqFeedback.textContent = `✓ Richtig! ${target.name} → ${target.capital}${target.capitalNote ? ` (${target.capitalNote})` : ''}`;
-      dom.cqFeedback.classList.remove('hidden');
-      state.cqAwaitingNext = true;
       renderStats();
-      setTimeout(() => advanceQuiz(grade), 700);
+      setTimeout(() => { if (state.quiz === q && q.currentId === it.id) advance(grade); }, 750);
     } else {
-      q.attemptsForCurrent += 1;
-      q.streak = 0;
+      btn.classList.add('opt-wrong');
+      btn.disabled = true;
+      q.totalAttempts += 1; q.attempts += 1; q.streak = 0;
       playTone('wrong');
-      clickedBtn.classList.add('opt-wrong');
-      clickedBtn.disabled = true;
-      const wrongCountry = COUNTRY_BY_ISO[selectedIso];
-      dom.cqFeedback.className = 'cq-feedback fb-wrong';
-      dom.cqFeedback.textContent = `Nicht ganz – ${wrongCountry.capital} ist die Hauptstadt von ${wrongCountry.name}.`;
-      dom.cqFeedback.classList.remove('hidden');
+      showFeedback(false, `Nicht ganz – das ist nicht ${opt.name}.`);
       renderStats();
     }
   }
 
-  function handleCapitalTypeSubmit(e) {
+  function answerText(it) {
+    if (state.testMode === 'capital') return `${it.country.name} → ${it.name}${it.note ? ` (${it.note})` : ''}`;
+    return it.name;
+  }
+  function showFeedback(ok, text) {
+    dom.cqFeedback.className = `cq-feedback ${ok ? 'fb-ok' : 'fb-wrong'}`;
+    dom.cqFeedback.textContent = text;
+  }
+
+  function onTypeSubmit(e) {
     e.preventDefault();
     const q = state.quiz;
-    if (!q || q.finished || !q.currentIso) return;
-
-    if (state.cqAwaitingNext) {
-      advanceQuiz(q._pendingGrade || 4);
-      return;
-    }
-
+    if (!q || q.finished || !q.currentId) return;
+    if (state.cqAwaitingNext) { advance(q.pendingGrade || 4); return; }
     const raw = dom.cqTypeInput.value.trim();
     if (!raw) return;
-
-    const target = COUNTRY_BY_ISO[q.currentIso];
+    const it = ITEM_BY_ID[q.currentId];
     q.totalAttempts += 1;
-
-    if (isCapitalMatch(raw, target)) {
+    if (isAnswerMatch(raw, it)) {
       q.totalCorrect += 1;
-      const grade = Math.min(4, q.attemptsForCurrent + 1);
+      const grade = Math.min(4, q.attempts + 1);
       q.streak = grade === 1 ? q.streak + 1 : 0;
+      q.pendingGrade = grade;
       playTone('ok');
-      dom.cqFeedback.className = 'cq-feedback fb-ok';
-      dom.cqFeedback.textContent = `✓ Richtig! ${target.name} → ${target.capital}${target.capitalNote ? ` (${target.capitalNote})` : ''}`;
-      dom.cqFeedback.classList.remove('hidden');
+      showFeedback(true, `✓ Richtig! ${answerText(it)}`);
       dom.cqTypeInput.disabled = true;
       dom.cqSkipBtn.disabled = true;
       dom.cqSubmitBtn.textContent = 'Weiter (Enter)';
-      q._pendingGrade = grade;
       state.cqAwaitingNext = true;
       renderStats();
-      setTimeout(() => {
-        if (state.cqAwaitingNext && state.quiz === q && q.currentIso === target.iso) {
-          advanceQuiz(grade);
-        }
-      }, 950);
+      setTimeout(() => { if (state.cqAwaitingNext && state.quiz === q && q.currentId === it.id) advance(grade); }, 1000);
     } else {
-      q.attemptsForCurrent += 1;
-      q.streak = 0;
+      q.attempts += 1; q.streak = 0;
       playTone('wrong');
-      dom.cqFeedback.className = 'cq-feedback fb-wrong';
-      dom.cqFeedback.textContent = `Falsch – versuch es nochmal oder klicke auf „Auflösen“.`;
-      dom.cqFeedback.classList.remove('hidden');
+      showFeedback(false, 'Falsch – versuch es nochmal oder klicke auf „Auflösen“.');
       dom.cqTypeInput.select();
       renderStats();
     }
   }
 
-  function handleCapitalTypeSkip() {
+  function onTypeSkip() {
     const q = state.quiz;
-    if (!q || q.finished || !q.currentIso || state.cqAwaitingNext) return;
-    const target = COUNTRY_BY_ISO[q.currentIso];
-    q.totalAttempts += 1;
-    q.streak = 0;
+    if (!q || q.finished || !q.currentId || state.cqAwaitingNext) return;
+    const it = ITEM_BY_ID[q.currentId];
+    q.totalAttempts += 1; q.streak = 0; q.pendingGrade = 4;
     playTone('wrong');
-    dom.cqTypeInput.value = target.capital;
+    dom.cqTypeInput.value = it.name;
     dom.cqTypeInput.disabled = true;
     dom.cqSkipBtn.disabled = true;
     dom.cqSubmitBtn.textContent = 'Weiter (Enter)';
-    dom.cqFeedback.className = 'cq-feedback fb-wrong';
-    dom.cqFeedback.textContent = `Lösung: ${target.capital}${target.capitalNote ? ` (${target.capitalNote})` : ''}`;
-    dom.cqFeedback.classList.remove('hidden');
-    q._pendingGrade = 4;
+    showFeedback(false, `Lösung: ${answerText(it)}`);
     state.cqAwaitingNext = true;
     renderStats();
     dom.cqSubmitBtn.focus();
@@ -1095,251 +1087,148 @@
 
   function showSummary() {
     const q = state.quiz;
-    const acc = q.totalAttempts > 0 ? Math.round((q.totalCorrect / q.totalAttempts) * 100) : 100;
-    const timeStr = formatTime(q.elapsedSec);
-
-    const bestKey = `${state.testMode}:${state.testRegion}`;
-    const prevBest = state.bestScores[bestKey];
+    const acc = q.totalAttempts ? Math.round((q.totalCorrect / q.totalAttempts) * 100) : 100;
+    const key = `${state.testMode}|${state.testMode === 'capital' ? '-' : [...state.testCats].sort().join(',')}|${state.testRegion}`;
+    const prev = state.bestScores[key];
     let isNewBest = false;
-    if (!q.isMistakeRetry) {
-      if (!prevBest || acc > prevBest.acc || (acc === prevBest.acc && q.elapsedSec < prevBest.sec)) {
-        state.bestScores[bestKey] = { acc, sec: q.elapsedSec };
-        saveState();
-        isNewBest = true;
-      }
+    if (!q.isRetry && (!prev || acc > prev.acc || (acc === prev.acc && q.elapsedSec < prev.sec))) {
+      state.bestScores[key] = { acc, sec: q.elapsedSec };
+      saveState();
+      isNewBest = true;
     }
-    const bestObj = state.bestScores[bestKey];
-
+    const best = state.bestScores[key];
     playTone('win');
-
-    const g1 = q.solvedHistory.filter((x) => x.grade === 1).length;
-    const g23 = q.solvedHistory.filter((x) => x.grade === 2 || x.grade === 3).length;
-    const g4 = q.solvedHistory.filter((x) => x.grade === 4).length;
-    const mistakes = q.solvedHistory.filter((x) => x.grade > 1).map((x) => x.iso);
+    const g1 = q.history.filter((h) => h.grade === 1).length;
+    const g23 = q.history.filter((h) => h.grade === 2 || h.grade === 3).length;
+    const g4 = q.history.filter((h) => h.grade === 4).length;
+    const mistakes = q.history.filter((h) => h.grade > 1).map((h) => h.id);
 
     dom.summaryTrophy.textContent = acc >= 90 ? '🏆' : acc >= 70 ? '🌟' : '💪';
-    dom.summaryTitle.textContent = acc === 100 ? 'Perfekt! 100% geschafft!' : 'Runde abgeschlossen!';
-    dom.summarySubtitle.textContent = isNewBest
-      ? 'Neue persönliche Bestleistung in diesem Modus!'
-      : `${q.queue.length} Länder getestet (${state.testRegion})`;
-
+    dom.summaryTitle.textContent = acc === 100 ? 'Perfekt! 100 % geschafft!' : 'Runde abgeschlossen!';
+    dom.summarySubtitle.textContent = isNewBest ? 'Neue persönliche Bestleistung!' : `${q.queue.length} Begriffe getestet`;
     dom.summaryAccuracy.textContent = `${acc}%`;
-    dom.summaryTime.textContent = timeStr;
-    dom.summaryBest.textContent = bestObj ? `${bestObj.acc}% · ${formatTime(bestObj.sec)}` : `${acc}%`;
-
-    dom.summaryBreakdown.innerHTML = `
-      <span>✅ Auf Anhieb: <strong>${g1}</strong></span>
-      <span>⚠️ Mit Fehlern: <strong>${g23}</strong></span>
-      <span>🔴 Nicht gewusst: <strong>${g4}</strong></span>
-    `;
-
-    if (mistakes.length > 0) {
+    dom.summaryTime.textContent = formatTime(q.elapsedSec);
+    dom.summaryBest.textContent = best ? `${best.acc}% · ${formatTime(best.sec)}` : `${acc}%`;
+    dom.summaryBreakdown.innerHTML = `<span>✅ Auf Anhieb: <strong>${g1}</strong></span><span>⚠️ Mit Fehlern: <strong>${g23}</strong></span><span>🔴 Nicht gewusst: <strong>${g4}</strong></span>`;
+    if (mistakes.length) {
       dom.summaryMistakesWrap.classList.remove('hidden');
       dom.summaryMistakesList.innerHTML = '';
-      for (const iso of mistakes) {
-        const c = COUNTRY_BY_ISO[iso];
+      for (const id of mistakes) {
+        const it = ITEM_BY_ID[id];
         const li = document.createElement('li');
-        li.innerHTML = `<strong>${c.name}</strong><span>${c.capital}</span>`;
+        const right = it.kind === 'country' ? it.country.capital : it.kind === 'capital' ? it.country.name : CAT_BY_ID[it.cat].short || CAT_BY_ID[it.cat].label;
+        li.innerHTML = `<strong>${esc(it.name)}</strong><span>${esc(right)}</span>`;
         dom.summaryMistakesList.appendChild(li);
       }
       dom.btnRetryMistakes.classList.remove('hidden');
       dom.btnRetryMistakes.textContent = `Nur Fehler üben (${mistakes.length})`;
-      dom.btnRetryMistakes.onclick = () => startQuiz(state.testRegion, mistakes);
+      dom.btnRetryMistakes.onclick = () => startQuiz(mistakes);
     } else {
       dom.summaryMistakesWrap.classList.add('hidden');
       dom.btnRetryMistakes.classList.add('hidden');
     }
-
     dom.summaryOverlay.classList.remove('hidden');
   }
 
-  // ==================== COUNTRY CLICK ROUTER ====================
-  function onCountryClick(iso) {
-    if (state.stage === 'learn') {
-      if (state.learnTab === 'list') {
-        state.selectedIso = iso;
-        renderSelectedCard();
-        renderCountryList();
-        renderMapStyles();
-        const c = COUNTRY_BY_ISO[iso];
-        if (state.revealMode) {
-          showToast(`${c.name} — Hauptstadt: ${c.capital}`, 'info', 2200);
-        }
-      } else if (state.learnTab === 'cards') {
-        const currentIso = state.fcQueue[state.fcIndex];
-        if (iso === currentIso && !state.fcRevealed) {
-          state.fcRevealed = true;
-          renderFlashcardUI();
-        }
-      }
-    } else {
-      handleMapQuizClick(iso);
-    }
-  }
-
-  // ==================== EVENT WIRING ====================
+  // ==================== EVENTS ====================
   function bindEvents() {
-    // Stage tabs
     dom.tabLearn.addEventListener('click', () => setStage('learn'));
     dom.tabTest.addEventListener('click', () => setStage('test'));
+    dom.btnSound.addEventListener('click', () => { state.soundOn = !state.soundOn; saveState(); updateSoundUI(); });
 
-    // Sound toggle
-    dom.btnSound.addEventListener('click', () => {
-      state.soundOn = !state.soundOn;
-      saveState();
-      updateSoundUI();
-    });
+    dom.subtabList.addEventListener('click', () => { state.learnTab = 'list'; renderLearnUI(); });
+    dom.subtabCards.addEventListener('click', () => { state.learnTab = 'cards'; initFlashcards(); renderLearnUI(); });
 
-    // Learn subtabs
-    dom.subtabList.addEventListener('click', () => {
-      state.learnTab = 'list';
-      renderLearnUI();
-    });
-    dom.subtabCards.addEventListener('click', () => {
-      state.learnTab = 'cards';
-      initFlashcards();
-      renderLearnUI();
-    });
-
-    // Learn toggles
     dom.toggleNames.addEventListener('change', () => {
       state.showNames = dom.toggleNames.checked;
-      if (state.showNames) {
-        state.revealMode = false;
-        dom.toggleReveal.checked = false;
-      }
-      renderLearnBanner();
-      renderMapLabels();
-    });
-    dom.toggleCapitals.addEventListener('change', () => {
-      state.showCapitals = dom.toggleCapitals.checked;
-      if (state.showCapitals) {
-        state.revealMode = false;
-        dom.toggleReveal.checked = false;
-      }
-      renderLearnBanner();
-      renderMapLabels();
+      if (state.showNames) { state.revealMode = false; dom.toggleReveal.checked = false; }
+      renderLearnBanner(); renderMap();
     });
     dom.toggleReveal.addEventListener('change', () => {
       state.revealMode = dom.toggleReveal.checked;
-      if (state.revealMode) {
-        state.selectedIso = null;
-        renderSelectedCard();
-        renderCountryList();
-      }
-      renderLearnBanner();
-      renderMapStyles();
+      if (state.revealMode) { state.selectedId = null; renderSelectedCard(); renderItemList(); }
+      renderLearnBanner(); renderMap();
     });
 
-    // Flashcard controls
+    document.querySelectorAll('[data-quick]').forEach((b) => b.addEventListener('click', () => {
+      const [stage, what] = b.dataset.quick.split('-');
+      const set = stage === 'learn' ? state.learnCats : state.testCats;
+      set.clear();
+      (what === 'all' ? ALL_CAT_IDS : TOPO_CAT_IDS).forEach((c) => set.add(c));
+      saveState();
+      if (stage === 'learn') {
+        if (state.selectedId && !learnItems().some((i) => i.id === state.selectedId)) state.selectedId = null;
+        if (state.learnTab === 'cards') initFlashcards();
+        renderLearnUI();
+      } else startQuiz();
+    }));
+
     dom.fcShuffle.addEventListener('click', initFlashcards);
-    dom.fcRevealBtn.addEventListener('click', () => {
-      state.fcRevealed = true;
-      renderFlashcardUI();
-    });
+    dom.fcRevealBtn.addEventListener('click', () => { state.fcRevealed = true; renderFlashcardUI(); });
     dom.fcAgainBtn.addEventListener('click', () => {
-      const iso = state.fcQueue[state.fcIndex];
-      const insertAt = Math.min(state.fcQueue.length, state.fcIndex + 3);
-      state.fcQueue.splice(insertAt, 0, iso);
-      state.fcIndex += 1;
-      state.fcRevealed = false;
-      renderFlashcardUI();
+      const id = state.fcQueue[state.fcIndex];
+      state.fcQueue.splice(Math.min(state.fcQueue.length, state.fcIndex + 4), 0, id);
+      state.fcIndex += 1; state.fcRevealed = false; renderFlashcardUI();
     });
     dom.fcKnowBtn.addEventListener('click', () => {
-      const iso = state.fcQueue[state.fcIndex];
-      state.learned.add(iso);
-      saveState();
-      updateMasteryUI();
-      playTone('ok');
-      state.fcIndex += 1;
-      state.fcRevealed = false;
-      renderFlashcardUI();
+      state.learned.add(state.fcQueue[state.fcIndex]);
+      saveState(); updateMasteryUI(); playTone('ok');
+      state.fcIndex += 1; state.fcRevealed = false; renderFlashcardUI();
     });
     dom.fcRestart.addEventListener('click', initFlashcards);
-    dom.fcGoTest.addEventListener('click', () => {
+    const goTest = () => {
+      state.testCats = new Set(state.learnCats);
       state.testRegion = state.learnRegion;
+      saveState();
       setStage('test');
-    });
+    };
+    dom.fcGoTest.addEventListener('click', goTest);
+    dom.btnReadyTest.addEventListener('click', goTest);
 
-    // Ready to test CTA
-    dom.btnReadyTest.addEventListener('click', () => {
-      state.testRegion = state.learnRegion;
-      setStage('test');
-    });
+    dom.testModeSelector.querySelectorAll('.mode-btn').forEach((b) => b.addEventListener('click', () => {
+      state.testMode = b.dataset.testmode; startQuiz();
+    }));
+    dom.btnRestartQuiz.addEventListener('click', () => startQuiz());
 
-    // Test mode buttons
-    dom.testModeSelector.querySelectorAll('.mode-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.testMode = btn.dataset.testmode;
-        startQuiz(state.testRegion);
-      });
-    });
-
-    dom.btnRestartQuiz.addEventListener('click', () => startQuiz(state.testRegion));
-
-    // Map Quiz helper buttons
     dom.btnHint.addEventListener('click', () => {
       const q = state.quiz;
-      if (!q || !q.currentIso) return;
-      const c = COUNTRY_BY_ISO[q.currentIso];
-      dom.helperHintText.textContent = `💡 Region: ${c.region} — ${c.hint}`;
+      if (!q || !q.currentId) return;
+      const it = ITEM_BY_ID[q.currentId];
+      dom.helperHintText.textContent = `💡 ${it.hint}`;
       dom.helperHintText.classList.remove('hidden');
     });
-
     dom.btnShowAnswer.addEventListener('click', () => {
       const q = state.quiz;
-      if (!q || !q.currentIso) return;
-      q.hintPulsing = true;
-      q.usedRevealForCurrent = true;
-      q.streak = 0;
-      renderMapStyles();
-      renderStats();
-      showToast('Das gesuchte Land blinkt jetzt auf der Karte!', 'info', 2000);
+      if (!q || !q.currentId) return;
+      q.hintPulsing = true; q.usedReveal = true; q.streak = 0;
+      renderMap(); renderStats();
+      showToast('Die Lösung blinkt jetzt – zeig drauf!', 'info', 2000);
     });
 
-    // Capitals Quiz style toggle
-    dom.cqStyleMc.addEventListener('click', () => {
-      state.cqStyle = 'mc';
-      renderTestControls();
-      renderCapitalQuizQuestion();
-    });
-    dom.cqStyleType.addEventListener('click', () => {
-      state.cqStyle = 'type';
-      renderTestControls();
-      renderCapitalQuizQuestion();
-    });
+    dom.cqStyleMc.addEventListener('click', () => { state.cqStyle = 'mc'; renderTestControls(); renderAnswerQuestion(); });
+    dom.cqStyleType.addEventListener('click', () => { state.cqStyle = 'type'; renderTestControls(); renderAnswerQuestion(); });
+    dom.cqTypeForm.addEventListener('submit', onTypeSubmit);
+    dom.cqSkipBtn.addEventListener('click', onTypeSkip);
 
-    dom.cqTypeForm.addEventListener('submit', handleCapitalTypeSubmit);
-    dom.cqSkipBtn.addEventListener('click', handleCapitalTypeSkip);
-
-    // Summary buttons
-    dom.btnRetryAll.addEventListener('click', () => startQuiz(state.testRegion));
+    dom.btnRetryAll.addEventListener('click', () => startQuiz());
     dom.btnBackLearn.addEventListener('click', () => setStage('learn'));
 
-    // Global keyboard shortcuts
     window.addEventListener('keydown', (e) => {
-      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
-        return;
-      }
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       if (state.stage === 'learn' && state.learnTab === 'cards') {
         if (e.code === 'Space' && !state.fcRevealed && state.fcIndex < state.fcQueue.length) {
-          e.preventDefault();
-          state.fcRevealed = true;
-          renderFlashcardUI();
+          e.preventDefault(); state.fcRevealed = true; renderFlashcardUI();
         }
-      } else if (state.stage === 'test' && state.testMode === 'capital-quiz' && state.cqStyle === 'mc') {
-        if (['1', '2', '3', '4'].includes(e.key)) {
-          const idx = Number(e.key) - 1;
-          const btn = dom.cqMcWrap.querySelectorAll('button')[idx];
-          if (btn && !btn.disabled) btn.click();
-        }
+      } else if (state.stage === 'test' && state.testMode !== 'point' && state.cqStyle === 'mc' && ['1', '2', '3', '4'].includes(e.key)) {
+        const b = dom.cqMcWrap.querySelectorAll('button')[Number(e.key) - 1];
+        if (b && !b.disabled) b.click();
       }
     });
   }
 
   // ==================== BOOT ====================
   initMap();
-  initZoomPan();
+  initPointer();
   bindEvents();
   updateMasteryUI();
   updateSoundUI();

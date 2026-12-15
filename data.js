@@ -235,3 +235,68 @@ window.AFRICA_COUNTRIES = [
     hint: 'Die riesige Insel im Indischen Ozean östlich von Mosambik. Hauptstadt: Antananarivo.',
   },
 ];
+
+// ==================== KATEGORIEN ====================
+window.AFRICA_CATEGORIES = [
+  { id: 'laender', label: 'Länder', icon: '🗺️' },
+  { id: 'hauptstaedte', label: 'Hauptstädte', icon: '🏛️' },
+  { id: 'meere', label: 'Ozeane/Meere/Meerenge', short: 'Meere', icon: '🌊' },
+  { id: 'inseln', label: 'Inseln/Halbinseln', short: 'Inseln', icon: '🏝️' },
+  { id: 'gebirge', label: 'Gebirge', icon: '⛰️' },
+  { id: 'wuesten', label: 'Wüsten', icon: '🏜️' },
+  { id: 'fluesse', label: 'Flüsse', icon: '〰️' },
+  { id: 'seen', label: 'Seen', icon: '💧' },
+  { id: 'becken', label: 'Becken/Schwellen', short: 'Becken', icon: '🟣' },
+];
+
+// ==================== TOPOGRAFISCHER MERKSTOFF AFRIKA ====================
+const BECKEN_MERK = 'Von Nord nach Süd wechseln sich ab: Tschadbecken – Asandeschwelle – Kongobecken – Lundaschwelle – Kalaharibecken.';
+
+window.AFRICA_TOPO = [
+  // 1. Ozeane / Meere / Meerenge
+  { id: 'atlantik', cat: 'meere', name: 'Atlantischer Ozean', accepted: ['Atlantik', 'Atlantischer Ozean'], hint: 'Der Ozean im Westen Afrikas – zwischen Afrika und Amerika.' },
+  { id: 'indik', cat: 'meere', name: 'Indischer Ozean', accepted: ['Indik', 'Indischer Ozean'], hint: 'Der Ozean im Osten Afrikas – Madagaskar liegt darin.' },
+  { id: 'mittelmeer', cat: 'meere', name: 'Mittelmeer', accepted: ['Mittelmeer', 'Mittelländisches Meer'], hint: 'Im Norden – trennt Afrika von Europa.' },
+  { id: 'rotesmeer', cat: 'meere', name: 'Rotes Meer', accepted: ['Rotes Meer'], hint: 'Schmales Meer im Nordosten zwischen Afrika (Ägypten, Sudan, Eritrea) und der Arabischen Halbinsel.' },
+  { id: 'golfaden', cat: 'meere', name: 'Golf von Aden', accepted: ['Golf von Aden', 'Aden'], hint: 'Meeresarm zwischen dem Horn von Afrika (Somalia) und dem Jemen – verbindet Rotes Meer und Indischen Ozean.' },
+  { id: 'gibraltar', cat: 'meere', name: 'Straße von Gibraltar', accepted: ['Straße von Gibraltar', 'Strasse von Gibraltar', 'Gibraltar'], hint: 'Nur 14 km breite Meerenge zwischen Marokko und Spanien – verbindet Atlantik und Mittelmeer.' },
+
+  // 2. Inseln / Halbinseln
+  { id: 'madagaskar', cat: 'inseln', name: 'Madagaskar', accepted: ['Madagaskar'], hint: 'Die riesige Insel im Indischen Ozean vor Mosambik (viertgrößte Insel der Welt).' },
+  { id: 'seychellen', cat: 'inseln', name: 'Seychellen', accepted: ['Seychellen'], hint: 'Kleine Inselgruppe weit draußen im Indischen Ozean, nordöstlich von Madagaskar.' },
+  { id: 'kanaren', cat: 'inseln', name: 'Kanarische Inseln', accepted: ['Kanarische Inseln', 'Kanaren'], hint: 'Inselgruppe im Atlantik direkt vor der Küste Marokkos (gehört zu Spanien).' },
+  { id: 'kapverden', cat: 'inseln', name: 'Kapverdische Inseln', accepted: ['Kapverdische Inseln', 'Kapverden', 'Kap Verde'], hint: 'Inselgruppe im Atlantik westlich vom Senegal – ganz links auf der Karte.' },
+
+  // 3. Gebirge
+  { id: 'atlas', cat: 'gebirge', name: 'Atlas', accepted: ['Atlas', 'Atlasgebirge'], hint: 'Langes Gebirge im Nordwesten – zieht sich durch Marokko, Algerien und Tunesien.' },
+  { id: 'ahaggar', cat: 'gebirge', name: 'Ahaggar', accepted: ['Ahaggar', 'Hoggar', 'Ahaggargebirge'], hint: 'Hochgebirge mitten in der Sahara im Süden Algeriens (auch „Hoggar“).' },
+  { id: 'kilimandscharo', cat: 'gebirge', name: 'Kilimandscharo', accepted: ['Kilimandscharo', 'Kilimanjaro', 'Kilimandjaro'], hint: 'Höchster Berg Afrikas (5.895 m) – in Tansania, nahe der Grenze zu Kenia.' },
+  { id: 'aethiopischeshochland', cat: 'gebirge', name: 'Hochland von Äthiopien', accepted: ['Hochland von Äthiopien', 'Äthiopisches Hochland', 'Abessinisches Hochland'], hint: 'Großes Hochland im Osten, in Äthiopien – hier entspringt der Blaue Nil.' },
+  { id: 'drakensberge', cat: 'gebirge', name: 'Drakensberge', accepted: ['Drakensberge', 'Drakensberg'], hint: 'Gebirge im Südosten Südafrikas – rund um Lesotho.' },
+
+  // 4. Wüsten
+  { id: 'sahara', cat: 'wuesten', name: 'Sahara', accepted: ['Sahara'], hint: 'Größte Trockenwüste der Welt – bedeckt fast ganz Nordafrika.' },
+  { id: 'libysche', cat: 'wuesten', name: 'Libysche Wüste', accepted: ['Libysche Wüste', 'Lybische Wüste'], hint: 'Östlicher Teil der Sahara – in Libyen, Ägypten und Sudan, westlich vom Nil. (Auf dem Blatt: „Lybische Wüste“)' },
+  { id: 'kalahari', cat: 'wuesten', name: 'Kalahari Wüste', accepted: ['Kalahari', 'Kalahari Wüste', 'Kalahariwüste'], hint: 'Trockengebiet im südlichen Afrika – vor allem in Botsuana.' },
+  { id: 'nubische', cat: 'wuesten', name: 'Nubische Wüste', accepted: ['Nubische Wüste'], hint: 'Wüste im Nordosten des Sudan – östlich vom Nil, am Roten Meer.' },
+  { id: 'namib', cat: 'wuesten', name: 'Namib', accepted: ['Namib', 'Namib Wüste', 'Namibwüste'], hint: 'Schmale Küstenwüste am Atlantik – in Namibia (steckt im Ländernamen!).' },
+
+  // 5. Flüsse
+  { id: 'nil', cat: 'fluesse', name: 'Nil', accepted: ['Nil', 'Weißer Nil', 'Blauer Nil', 'Weisser Nil'], hint: 'Längster Fluss Afrikas, fließt nach Norden ins Mittelmeer. Weißer Nil (aus dem Victoriasee) + Blauer Nil (aus Äthiopien) treffen sich in Khartum.' },
+  { id: 'kongo', cat: 'fluesse', name: 'Kongo', accepted: ['Kongo'], hint: 'Wasserreichster Fluss Afrikas – großer Bogen über den Äquator, mündet in den Atlantik.' },
+  { id: 'niger', cat: 'fluesse', name: 'Niger', accepted: ['Niger'], hint: 'Großer Bogen durch Westafrika: Guinea → Mali → Niger → Nigeria → Golf von Guinea.' },
+  { id: 'sambesi', cat: 'fluesse', name: 'Sambesi', accepted: ['Sambesi', 'Zambezi'], hint: 'Fluss im südlichen Afrika mit den Victoriafällen – mündet in Mosambik in den Indischen Ozean.' },
+  { id: 'okawango', cat: 'fluesse', name: 'Okawango', accepted: ['Okawango', 'Okavango'], hint: 'Fließt von Angola nach Botsuana und versickert im Okawangodelta – erreicht kein Meer!' },
+
+  // 6. Seen
+  { id: 'victoriasee', cat: 'seen', name: 'Victoriasee', accepted: ['Victoriasee', 'Viktoriasee'], hint: 'Größter See Afrikas – zwischen Uganda, Kenia und Tansania; Quelle des Weißen Nils.' },
+  { id: 'malawisee', cat: 'seen', name: 'Malawisee', accepted: ['Malawisee', 'Njassasee', 'Nyassasee'], hint: 'Langer, schmaler See ganz im Süden der drei großen Seen – zwischen Malawi, Mosambik und Tansania.' },
+  { id: 'tanganjikasee', cat: 'seen', name: 'Tanganjikasee', accepted: ['Tanganjikasee', 'Tanganyikasee'], hint: 'Sehr langer, schmaler See westlich vom Victoriasee – Grenze D.R. Kongo/Tansania.' },
+
+  // 7. Becken / Schwellen
+  { id: 'tschadbecken', cat: 'becken', name: 'Tschadbecken', accepted: ['Tschadbecken'], hint: 'Großes Becken rund um den Tschadsee (Tschad, Niger, Nigeria, Kamerun). ' + BECKEN_MERK },
+  { id: 'asandeschwelle', cat: 'becken', name: 'Asandeschwelle', accepted: ['Asandeschwelle', 'Azandeschwelle'], hint: 'Höhenzug zwischen Kongobecken und Nil-Gebiet – nördlich des Kongobeckens. ' + BECKEN_MERK },
+  { id: 'kongobecken', cat: 'becken', name: 'Kongobecken', accepted: ['Kongobecken'], hint: 'Riesiges Becken im Herzen Afrikas mit Regenwald, durchflossen vom Kongo. ' + BECKEN_MERK },
+  { id: 'lundaschwelle', cat: 'becken', name: 'Lundaschwelle', accepted: ['Lundaschwelle', 'Ludaschwelle'], hint: 'Höhenzug zwischen Kongobecken und Sambesi – südlich des Kongobeckens (auf dem Blatt: „Ludaschwelle“). ' + BECKEN_MERK },
+  { id: 'kalaharibecken', cat: 'becken', name: 'Kalaharibecken', accepted: ['Kalaharibecken'], hint: 'Großes Becken im südlichen Afrika – darin liegt die Kalahari. ' + BECKEN_MERK },
+];
