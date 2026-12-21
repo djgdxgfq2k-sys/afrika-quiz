@@ -2,7 +2,10 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#ffffff" />
   <title>Afrika-Trainer — Länder, Hauptstädte &amp; Topografie</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -20,11 +23,12 @@
       </nav>
     </div>
     <div class="header-right">
-      <div class="mastery-pill" title="Begriffe, die du als gelernt markiert hast">
+      <button id="btn-progress-info" class="mastery-pill" type="button" title="Dein Fortschritt wird nur auf diesem Gerät gespeichert">
         <span class="mastery-dot"></span>
-        <span>Gelernt: <strong id="learned-count">0</strong> / <span id="learned-total">81</span></span>
-      </div>
-      <button id="btn-sound" class="icon-btn" type="button" aria-label="Ton ein-/ausschalten">🔊</button>
+        <span><strong id="learned-count">0</strong>/<span id="learned-total">81</span></span>
+      </button>
+      <button id="btn-help" class="icon-btn" type="button" aria-label="Anleitung öffnen" title="Anleitung öffnen">?</button>
+      <button id="btn-sound" class="icon-btn" type="button" aria-label="Ton ein-/ausschalten" title="Ton ein-/ausschalten">🔊</button>
     </div>
   </header>
 
@@ -82,19 +86,19 @@
       <div class="map-footer">
         <div id="legend-learn" class="legend-row">
           <span class="legend-item"><i class="swatch swatch-active"></i> Lernländer</span>
-          <span class="legend-item"><i class="swatch swatch-backdrop"></i> Andere Länder</span>
           <span class="legend-item"><i class="swatch swatch-cap"></i> Hauptstadt</span>
           <span class="legend-item"><i class="swatch swatch-water"></i> Gewässer</span>
           <span class="legend-item"><i class="swatch swatch-mount"></i> Gebirge</span>
           <span class="legend-item"><i class="swatch swatch-desert"></i> Wüste</span>
-          <span class="legend-item"><i class="swatch swatch-basin"></i> Becken/Schwelle</span>
+          <span class="legend-item"><i class="swatch swatch-basin"></i> Becken</span>
+          <span class="legend-item legend-tip">🤏 2 Finger = Zoomen</span>
         </div>
         <div id="legend-test" class="legend-row hidden">
           <span class="legend-item"><i class="swatch swatch-try1"></i> 1. Versuch</span>
           <span class="legend-item"><i class="swatch swatch-try2"></i> 2. Versuch</span>
           <span class="legend-item"><i class="swatch swatch-try3"></i> 3. Versuch</span>
           <span class="legend-item"><i class="swatch swatch-try4"></i> 4.+ / Tipp</span>
-          <span class="legend-item legend-tip">👆 Tippen = Zeigen · ⭕ Ziehen = Einkreisen · Toleranz ±10 %</span>
+          <span class="legend-item legend-tip">🤏 2 Finger = Zoomen · ±5 % genau</span>
         </div>
       </div>
     </section>
@@ -107,24 +111,30 @@
           <button id="subtab-cards" class="subtab-btn" type="button">Lernkarten</button>
         </div>
 
-        <div class="filter-block">
-          <div class="config-row">
-            <span class="config-label">Kategorien</span>
-            <span class="cat-quick">
-              <button class="text-btn" type="button" data-quick="learn-all">Alle</button>
-              <button class="text-btn" type="button" data-quick="learn-topo">Nur Topografie</button>
-            </span>
+        <details class="filter-drawer" open>
+          <summary class="filter-summary">
+            <span>Kategorien &amp; Filter</span>
+            <span class="filter-summary-hint" id="learn-filter-summary">Alle</span>
+          </summary>
+          <div class="filter-block">
+            <div class="config-row">
+              <span class="config-label">Kategorien an/aus</span>
+              <span class="cat-quick">
+                <button class="text-btn" type="button" data-quick="learn-all">Alle</button>
+                <button class="text-btn" type="button" data-quick="learn-topo">Nur Topografie</button>
+              </span>
+            </div>
+            <div class="cat-chips" id="learn-cats"></div>
+            <div id="learn-region-wrap" class="region-wrap">
+              <span class="config-label">Länder-Region</span>
+              <div class="region-pills" id="learn-regions"></div>
+            </div>
           </div>
-          <div class="cat-chips" id="learn-cats"></div>
-          <div id="learn-region-wrap" class="region-wrap">
-            <span class="config-label">Länder-Region</span>
-            <div class="region-pills" id="learn-regions"></div>
-          </div>
-        </div>
+        </details>
 
         <div id="learn-toggles" class="learn-toggles">
-          <label class="toggle-chip"><input type="checkbox" id="toggle-names" checked /><span>Beschriftung</span></label>
-          <label class="toggle-chip" title="Karte ohne Namen – klicke etwas an, um es aufzudecken"><input type="checkbox" id="toggle-reveal" /><span>Aufdecken-Modus</span></label>
+          <label class="toggle-chip"><input type="checkbox" id="toggle-names" checked /><span>Namen zeigen</span></label>
+          <label class="toggle-chip" title="Karte ohne Namen – tippe etwas an, um es aufzudecken"><input type="checkbox" id="toggle-reveal" /><span>Aufdecken</span></label>
         </div>
 
         <div id="selected-card" class="info-card hidden"></div>
@@ -136,13 +146,13 @@
         <div id="learn-cards-view" class="learn-cards-view hidden">
           <div class="flashcard-progress">
             <span id="fc-counter">Karte 1 / 1</span>
-            <button id="fc-shuffle" class="text-btn" type="button">↻ Neu mischen</button>
+            <button id="fc-shuffle" class="text-btn" type="button">↻ Mischen</button>
           </div>
           <div id="flashcard-box" class="flashcard-box">
-            <div class="fc-prompt-badge" id="fc-badge">Was ist auf der Karte markiert?</div>
+            <div class="fc-prompt-badge" id="fc-badge">Was ist markiert?</div>
             <div id="fc-front" class="fc-front">
-              <p class="fc-instruction">Schau auf die <strong>gelb markierte</strong> Stelle. Überlege dir den Namen, dann decke auf.</p>
-              <button id="fc-reveal-btn" class="btn btn-primary btn-block" type="button">Aufdecken <kbd>Leertaste</kbd></button>
+              <p class="fc-instruction">Schau auf die <strong>gelbe Stelle</strong>. Überlege kurz und decke auf.</p>
+              <button id="fc-reveal-btn" class="btn btn-primary btn-block" type="button">Aufdecken</button>
             </div>
             <div id="fc-back" class="fc-back hidden">
               <div class="fc-country-name" id="fc-name"></div>
@@ -150,7 +160,7 @@
               <div id="fc-note" class="fc-capital-note hidden"></div>
               <p class="fc-hint" id="fc-hint"></p>
               <div class="fc-actions">
-                <button id="fc-again-btn" class="btn btn-warning" type="button">Nochmal üben ↻</button>
+                <button id="fc-again-btn" class="btn btn-warning" type="button">Nochmal ↻</button>
                 <button id="fc-know-btn" class="btn btn-success" type="button">Kann ich ✓</button>
               </div>
             </div>
@@ -158,9 +168,9 @@
           <div id="fc-done" class="fc-done hidden">
             <div class="fc-done-icon">🎉</div>
             <h3>Alle Karten geschafft!</h3>
-            <p>Du hast alle Begriffe in dieser Auswahl durchgearbeitet.</p>
+            <p>Du hast alle Begriffe durchgearbeitet.</p>
             <div class="fc-done-actions">
-              <button id="fc-restart" class="btn btn-secondary" type="button">Karten wiederholen</button>
+              <button id="fc-restart" class="btn btn-secondary" type="button">Wiederholen</button>
               <button id="fc-go-test" class="btn btn-primary" type="button">Jetzt testen →</button>
             </div>
           </div>
@@ -173,45 +183,9 @@
 
       <!-- ==================== TEST ==================== -->
       <div id="panel-test" class="panel hidden">
-        <div class="test-config">
-          <div class="config-label">Spielmodus</div>
-          <div class="mode-grid" id="test-mode-selector">
-            <button class="mode-btn active" type="button" data-testmode="point">
-              <span class="mode-title">🎯 Auf der Karte zeigen</span>
-              <span class="mode-desc">Antippen oder einkreisen – Toleranz ±10 %</span>
-            </button>
-            <button class="mode-btn" type="button" data-testmode="name">
-              <span class="mode-title">✍️ Benennen</span>
-              <span class="mode-desc">Markierte Stelle → Namen wählen oder eintippen</span>
-            </button>
-            <button class="mode-btn" type="button" data-testmode="capital">
-              <span class="mode-title">🏛️ Hauptstadt von …</span>
-              <span class="mode-desc">Land gegeben → Hauptstadt nennen</span>
-            </button>
-          </div>
-
-          <div id="test-cat-block" class="filter-block">
-            <div class="config-row">
-              <span class="config-label">Kategorien im Test</span>
-              <span class="cat-quick">
-                <button class="text-btn" type="button" data-quick="test-all">Alle</button>
-                <button class="text-btn" type="button" data-quick="test-topo">Nur Topografie</button>
-              </span>
-            </div>
-            <div class="cat-chips" id="test-cats"></div>
-          </div>
-          <div id="test-region-wrap" class="region-wrap">
-            <div class="config-row">
-              <span class="config-label">Länder-Region</span>
-              <button id="btn-restart-quiz" class="text-btn" type="button">↻ Neu starten</button>
-            </div>
-            <div class="region-pills" id="test-regions"></div>
-          </div>
-        </div>
-
         <div class="stats-grid">
           <div class="stat-tile"><span class="stat-label">Fortschritt</span><span class="stat-value" id="stat-progress">0 / 0</span></div>
-          <div class="stat-tile"><span class="stat-label">Trefferquote</span><span class="stat-value" id="stat-accuracy">100%</span></div>
+          <div class="stat-tile"><span class="stat-label">Genauigkeit</span><span class="stat-value" id="stat-accuracy">100%</span></div>
           <div class="stat-tile"><span class="stat-label">Zeit</span><span class="stat-value" id="stat-time">00:00</span></div>
           <div class="stat-tile"><span class="stat-label">Serie</span><span class="stat-value" id="stat-streak">🔥 0</span></div>
         </div>
@@ -220,8 +194,8 @@
           <div class="cq-header">
             <span class="cq-label" id="cq-label">Was ist hier markiert?</span>
             <div class="cq-input-switch" role="group" aria-label="Antwortformat">
-              <button id="cq-style-mc" class="mini-pill active" type="button">Multiple Choice</button>
-              <button id="cq-style-type" class="mini-pill" type="button">Eintippen</button>
+              <button id="cq-style-mc" class="mini-pill active" type="button">Auswahl</button>
+              <button id="cq-style-type" class="mini-pill" type="button">Tippen</button>
             </div>
           </div>
           <div id="cq-prompt" class="cq-country-name"></div>
@@ -238,14 +212,53 @@
 
         <div id="map-quiz-helper" class="map-quiz-helper">
           <div class="helper-card">
-            <p><strong>Tippen</strong> = auf eine Stelle zeigen · <strong>Ziehen</strong> = einkreisen. Richtig ist es, wenn du höchstens <strong>10 % der Kartenbreite</strong> daneben liegst (Länder: direkt ins Land klicken). Nach 3 Fehlversuchen blinkt die Lösung.</p>
+            <p id="helper-action-text"><strong>👆 Punkt / Land:</strong> genau antippen (±5 %). <strong>〰️ Fluss / Gebirge:</strong> Verlauf nachzeichnen. <strong>⭕ Wüste / See / Becken:</strong> ganz einkreisen.</p>
             <div class="helper-actions">
-              <button id="btn-hint" class="btn btn-secondary btn-sm" type="button">💡 Tipp anzeigen</button>
+              <button id="btn-hint" class="btn btn-secondary btn-sm" type="button">💡 Tipp</button>
               <button id="btn-show-answer" class="btn btn-ghost btn-sm" type="button">Auflösen</button>
+              <button id="btn-restart-quiz" class="btn btn-ghost btn-sm" type="button">↻ Neu</button>
             </div>
             <div id="helper-hint-text" class="helper-hint-text hidden"></div>
           </div>
         </div>
+
+        <details class="filter-drawer" id="test-settings-drawer" open>
+          <summary class="filter-summary">
+            <span>Modus &amp; Kategorien</span>
+            <span class="filter-summary-hint" id="test-filter-summary">Auf Karte zeigen</span>
+          </summary>
+          <div class="test-config">
+            <div class="mode-grid" id="test-mode-selector">
+              <button class="mode-btn active" type="button" data-testmode="point">
+                <span class="mode-title">🎯 Auf der Karte zeigen</span>
+                <span class="mode-desc">Tippen (±5 %), nachzeichnen oder einkreisen</span>
+              </button>
+              <button class="mode-btn" type="button" data-testmode="name">
+                <span class="mode-title">✍️ Benennen</span>
+                <span class="mode-desc">Gelbe Stelle → Name wählen oder tippen</span>
+              </button>
+              <button class="mode-btn" type="button" data-testmode="capital">
+                <span class="mode-title">🏛️ Hauptstadt von …</span>
+                <span class="mode-desc">Land auf Karte → Hauptstadt nennen</span>
+              </button>
+            </div>
+
+            <div id="test-cat-block" class="filter-block">
+              <div class="config-row">
+                <span class="config-label">Kategorien im Test</span>
+                <span class="cat-quick">
+                  <button class="text-btn" type="button" data-quick="test-all">Alle</button>
+                  <button class="text-btn" type="button" data-quick="test-topo">Nur Topografie</button>
+                </span>
+              </div>
+              <div class="cat-chips" id="test-cats"></div>
+            </div>
+            <div id="test-region-wrap" class="region-wrap">
+              <span class="config-label">Länder-Region</span>
+              <div class="region-pills" id="test-regions"></div>
+            </div>
+          </div>
+        </details>
 
         <div class="solved-section">
           <div class="config-label">Zuletzt gelöst</div>
@@ -254,6 +267,44 @@
       </div>
     </aside>
   </main>
+
+  <!-- ==================== FIRST-OPEN GERMAN GUIDE MODAL ==================== -->
+  <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+    <div class="modal-card guide-card">
+      <div class="guide-top">
+        <span class="guide-step-pill" id="guide-step-pill">Schritt 1 von 4</span>
+        <button id="guide-skip" class="text-btn" type="button">Überspringen</button>
+      </div>
+      <div class="guide-icon" id="guide-icon" aria-hidden="true">🌍</div>
+      <h2 id="guide-title" class="guide-title">Willkommen beim Afrika-Trainer!</h2>
+      <div id="guide-body" class="guide-body"></div>
+      <div class="guide-dots" id="guide-dots" aria-hidden="true"></div>
+      <div class="guide-actions">
+        <button id="guide-prev" class="btn btn-secondary" type="button">Zurück</button>
+        <button id="guide-next" class="btn btn-primary" type="button">Weiter →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== LOCAL DEVICE PROGRESS MODAL ==================== -->
+  <div id="progress-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="progress-title">
+    <div class="modal-card">
+      <div class="guide-top">
+        <h2 id="progress-title" style="margin:0;font-size:1.12rem;">Dein Stand auf diesem Gerät</h2>
+        <button id="progress-close" class="icon-btn" type="button" aria-label="Schließen">✕</button>
+      </div>
+      <p class="device-note">🔒 Dein Fortschritt und deine Bestleistungen werden <strong>nur hier auf diesem Gerät</strong> gespeichert — andere Personen sehen ihn nicht.</p>
+      <div class="summary-metrics">
+        <div class="metric-box"><span class="metric-label">Gelernt</span><span class="metric-value" id="pm-learned">0 / 81</span></div>
+        <div class="metric-box"><span class="metric-label">Runden</span><span class="metric-value" id="pm-rounds">0</span></div>
+        <div class="metric-box"><span class="metric-label">Ø Quote</span><span class="metric-value" id="pm-avg">—</span></div>
+      </div>
+      <div class="guide-actions" style="margin-top:8px;">
+        <button id="btn-reset-device" class="btn btn-danger-soft" type="button">Fortschritt löschen</button>
+        <button id="progress-ok" class="btn btn-primary" type="button">Fertig</button>
+      </div>
+    </div>
+  </div>
 
   <script defer src="africa-map-data.js"></script>
   <script defer src="data.js"></script>

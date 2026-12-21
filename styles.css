@@ -1546,3 +1546,341 @@ kbd {
 
 .cat-tag { display: inline-block; font-size: .72rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--bg); color: var(--text-muted); }
 .empty-note { font-size: .85rem; color: var(--text-muted); padding: 10px; background: var(--surface-alt); border-radius: 8px; border: 1px dashed var(--border); }
+
+/* ==================== v3: iOS/iPadOS OPTIMIZATION, TRACE STROKE & GUIDE ==================== */
+html, body {
+  min-height: 100dvh;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button, .cat-chip, .region-pill, .toggle-chip, .country-row {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.app-header {
+  padding: calc(8px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 8px calc(16px + env(safe-area-inset-left));
+}
+
+.workspace {
+  padding-left: calc(16px + env(safe-area-inset-left));
+  padding-right: calc(16px + env(safe-area-inset-right));
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+}
+
+.mastery-pill {
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.mastery-pill:hover {
+  background: var(--bg);
+  border-color: #94a3b8;
+}
+
+/* Open stroke for tracing rivers & mountain ranges */
+.trace-path {
+  fill: none;
+  stroke: #4f46e5;
+  stroke-width: 5.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.9;
+}
+.trace-path.ok { stroke: #16a34a; }
+.trace-path.bad { stroke: #dc2626; }
+
+/* Collapsible filter drawer */
+.filter-drawer {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  padding: 8px 10px;
+}
+
+.filter-summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.filter-summary::-webkit-details-marker { display: none; }
+
+.filter-summary::after {
+  content: '▾';
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  transition: transform 0.16s ease;
+}
+
+.filter-drawer:not([open]) .filter-summary::after {
+  transform: rotate(-90deg);
+}
+
+.filter-summary-hint {
+  margin-left: auto;
+  font-weight: 600;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.filter-drawer[open] .filter-summary {
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Prevent iOS Safari auto-zoom on text input */
+.cq-input {
+  font-size: 16px;
+}
+
+/* Guide & Device Progress Modals */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 440px;
+  max-height: 88dvh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--surface);
+  border-radius: 18px;
+  padding: 20px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.guide-card {
+  text-align: center;
+}
+
+.guide-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.guide-step-pill {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--primary-dark);
+  background: var(--primary-soft);
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.guide-icon {
+  font-size: 2.6rem;
+  line-height: 1.1;
+  margin-top: 2px;
+}
+
+.guide-title {
+  margin: 0;
+  font-size: 1.24rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.guide-body {
+  font-size: 0.94rem;
+  color: var(--text-muted);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guide-body p { margin: 0; }
+
+.guide-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.guide-list li {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 0.88rem;
+  color: var(--text);
+}
+
+.guide-dots {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  margin: 2px 0;
+}
+
+.guide-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  transition: all 0.16s ease;
+}
+
+.guide-dot.active {
+  width: 22px;
+  border-radius: 999px;
+  background: var(--primary);
+}
+
+.guide-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.guide-actions .btn {
+  flex: 1;
+  min-height: 44px;
+}
+
+.device-note {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.btn-danger-soft {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid #fecaca;
+}
+.btn-danger-soft:hover {
+  background: #fecaca;
+}
+
+/* ==================== iPad & iPhone TOUCH & RESPONSIVE ==================== */
+@media (pointer: coarse) {
+  .stage-btn, .subtab-btn, .btn, .zoom-btn, .icon-btn {
+    min-height: 42px;
+  }
+  .zoom-btn {
+    width: 42px;
+    height: 42px;
+    font-size: 1.2rem;
+  }
+  .cat-chip, .region-pill, .toggle-chip {
+    padding: 7px 11px;
+    font-size: 0.82rem;
+  }
+  .country-row {
+    padding: 10px 12px;
+  }
+  .cq-option-btn {
+    min-height: 48px;
+    font-size: 0.94rem;
+  }
+}
+
+/* iPad Landscape (768px - 1080px): keep balanced 2-column split */
+@media (max-width: 1080px) and (min-width: 769px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1.22fr) minmax(300px, 0.98fr);
+    gap: 14px;
+    padding: 12px 14px;
+  }
+  .brand-badge { display: none; }
+  .sidebar { max-height: calc(100dvh - 82px); }
+  .map-wrapper { max-height: 76dvh; }
+}
+
+/* iPad Portrait & iPhone (<= 768px) */
+@media (max-width: 768px) {
+  .brand-badge { display: none; }
+  .app-header {
+    gap: 8px;
+    padding: calc(7px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 7px calc(10px + env(safe-area-inset-left));
+  }
+  .header-left { gap: 8px; }
+  .header-right { gap: 6px; }
+  .brand-title { font-size: 1rem; }
+  .stage-btn { padding: 6px 12px; font-size: 0.84rem; }
+  .mastery-pill { padding: 5px 9px; font-size: 0.8rem; }
+
+  .workspace {
+    grid-template-columns: 1fr;
+    gap: 12px;
+    padding: 10px calc(10px + env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+  }
+  .map-banner {
+    min-height: 50px;
+    padding: 9px 12px;
+  }
+  .banner-target {
+    font-size: 1.08rem;
+    padding: 2px 10px;
+  }
+  .map-wrapper {
+    max-height: 60dvh;
+  }
+  .sidebar {
+    max-height: none;
+    padding: 12px;
+  }
+  .learn-list-view {
+    max-height: 44dvh;
+    -webkit-overflow-scrolling: touch;
+  }
+  .legend-tip {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
+/* Compact iPhone screens (<= 480px) */
+@media (max-width: 480px) {
+  .brand-title { display: none; }
+  .map-wrapper {
+    aspect-ratio: 800 / 820;
+    max-height: 54dvh;
+  }
+  .map-toast {
+    font-size: 0.84rem;
+    padding: 7px 13px;
+    max-width: 92%;
+    white-space: normal;
+    text-align: center;
+  }
+  .stats-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .stat-tile { padding: 6px 4px; }
+  .stat-value { font-size: 0.88rem; }
+}

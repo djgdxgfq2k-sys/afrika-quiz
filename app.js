@@ -10,11 +10,12 @@
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const MAP_W = 800;
   const MAP_H = 840;
-  const TOL = MAP_W * 0.1; // ±10 % der Kartenbreite
+  const TOL = MAP_W * 0.05; // ±5 % der Kartenbreite (40 px)
   const STORAGE_KEY = 'afrika_trainer_v1';
   const ALL_CAT_IDS = CATS.map((c) => c.id);
   const TOPO_CAT_IDS = ALL_CAT_IDS.filter((c) => c !== 'laender' && c !== 'hauptstaedte');
   const CAT_BY_ID = Object.fromEntries(CATS.map((c) => [c.id, c]));
+  const OPEN_OCEANS = new Set(['f:atlantik', 'f:indik']);
 
   // ==================== UNIFIED ITEM LIST ====================
   const ITEMS = [];
@@ -44,9 +45,26 @@
   }
   const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 
-  // ==================== PERSISTENCE ====================
+  function requiredAction(item) {
+    if (!item) return 'point';
+    if (item.kind === 'country') return 'country';
+    if (item.kind === 'capital' || item.geo.kind === 'point') return 'point';
+    if (item.geo.kind === 'line') return 'trace';
+    return 'circle';
+  }
+
+  // ==================== PERSISTENCE (NUR AUF DIESEM GERÄT) ====================
   function loadSaved() {
-    const def = { learned: [], bestScores: {}, soundOn: true, learnCats: ALL_CAT_IDS, testCats: ALL_CAT_IDS };
+    const def = {
+      learned: [],
+      bestScores: {},
+      soundOn: true,
+      learnCats: ALL_CAT_IDS,
+      testCats: ALL_CAT_IDS,
+      onboardingDone: false,
+      roundsCompleted: 0,
+      accuracySum: 0,
+    };
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return def;
@@ -62,6 +80,9 @@
         soundOn: typeof p.soundOn === 'boolean' ? p.soundOn : true,
         learnCats: validCats(p.learnCats),
         testCats: validCats(p.testCats),
+        onboardingDone: Boolean(p.onboardingDone),
+        roundsCompleted: Number.isFinite(p.roundsCompleted) ? p.roundsCompleted : 0,
+        accuracySum: Number.isFinite(p.accuracySum) ? p.accuracySum : 0,
       };
     } catch {
       return def;
@@ -71,8 +92,14 @@
   function saveState() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        learned: [...state.learned], bestScores: state.bestScores, soundOn: state.soundOn,
-        learnCats: [...state.learnCats], testCats: [...state.testCats],
+        learned: [...state.learned],
+        bestScores: state.bestScores,
+        soundOn: state.soundOn,
+        learnCats: [...state.learnCats],
+        testCats: [...state.testCats],
+        onboardingDone: state.onboardingDone,
+        roundsCompleted: state.roundsCompleted,
+        accuracySum: state.accuracySum,
       }));
     } catch { /* ignore */ }
   }
@@ -113,6 +140,9 @@
     bestScores: saved.bestScores,
     learnCats: new Set(saved.learnCats),
     testCats: new Set(saved.testCats),
+    onboardingDone: saved.onboardingDone,
+    roundsCompleted: saved.roundsCompleted,
+    accuracySum: saved.accuracySum,
 
     learnTab: 'list',
     learnRegion: 'Alle',
@@ -130,6 +160,7 @@
     cqAwaitingNext: false,
     quiz: null,
 
+    guideStep: 0,
     zoom: 1, tx: 0, ty: 0,
   };
 
@@ -137,20 +168,25 @@
   const $ = (id) => document.getElementById(id);
   const dom = {};
   [
-    'tab-learn', 'tab-test', 'learned-count', 'learned-total', 'btn-sound', 'map-banner', 'map-wrapper', 'africa-svg',
-    'map-viewport', 'layer-context', 'layer-feat-below', 'layer-backdrop', 'layer-active', 'layer-feat-above',
-    'layer-labels', 'layer-draw', 'map-toast', 'zoom-in', 'zoom-out', 'zoom-reset', 'legend-learn', 'legend-test',
+    'tab-learn', 'tab-test', 'learned-count', 'learned-total', 'btn-sound', 'btn-help', 'btn-progress-info',
+    'map-banner', 'map-wrapper', 'africa-svg', 'map-viewport', 'layer-context', 'layer-feat-below',
+    'layer-backdrop', 'layer-active', 'layer-feat-above', 'layer-labels', 'layer-draw', 'map-toast',
+    'zoom-in', 'zoom-out', 'zoom-reset', 'legend-learn', 'legend-test',
     'summary-overlay', 'summary-trophy', 'summary-title', 'summary-subtitle', 'summary-accuracy', 'summary-time',
     'summary-best', 'summary-breakdown', 'summary-mistakes-wrap', 'summary-mistakes-list', 'btn-retry-mistakes',
-    'btn-retry-all', 'btn-back-learn', 'panel-learn', 'subtab-list', 'subtab-cards', 'learn-cats', 'learn-region-wrap',
-    'learn-regions', 'learn-toggles', 'toggle-names', 'toggle-reveal', 'selected-card', 'learn-list-view', 'item-list',
-    'learn-cards-view', 'fc-counter', 'fc-shuffle', 'flashcard-box', 'fc-badge', 'fc-front', 'fc-back', 'fc-reveal-btn',
-    'fc-name', 'fc-sub', 'fc-note', 'fc-hint', 'fc-again-btn', 'fc-know-btn', 'fc-done', 'fc-restart', 'fc-go-test',
-    'btn-ready-test', 'panel-test', 'test-mode-selector', 'test-cat-block', 'test-cats', 'test-region-wrap',
-    'test-regions', 'btn-restart-quiz', 'stat-progress', 'stat-accuracy', 'stat-time', 'stat-streak', 'answer-box',
-    'cq-label', 'cq-style-mc', 'cq-style-type', 'cq-prompt', 'cq-mc-wrap', 'cq-type-form', 'cq-type-input',
-    'cq-submit-btn', 'cq-skip-btn', 'cq-feedback', 'map-quiz-helper', 'btn-hint', 'btn-show-answer',
-    'helper-hint-text', 'solved-log',
+    'btn-retry-all', 'btn-back-learn', 'panel-learn', 'subtab-list', 'subtab-cards', 'learn-cats',
+    'learn-filter-summary', 'learn-region-wrap', 'learn-regions', 'learn-toggles', 'toggle-names', 'toggle-reveal',
+    'selected-card', 'learn-list-view', 'item-list', 'learn-cards-view', 'fc-counter', 'fc-shuffle',
+    'flashcard-box', 'fc-badge', 'fc-front', 'fc-back', 'fc-reveal-btn', 'fc-name', 'fc-sub', 'fc-note',
+    'fc-hint', 'fc-again-btn', 'fc-know-btn', 'fc-done', 'fc-restart', 'fc-go-test', 'btn-ready-test',
+    'panel-test', 'test-mode-selector', 'test-cat-block', 'test-cats', 'test-settings-drawer',
+    'test-filter-summary', 'test-region-wrap', 'test-regions', 'btn-restart-quiz', 'stat-progress',
+    'stat-accuracy', 'stat-time', 'stat-streak', 'answer-box', 'cq-label', 'cq-style-mc', 'cq-style-type',
+    'cq-prompt', 'cq-mc-wrap', 'cq-type-form', 'cq-type-input', 'cq-submit-btn', 'cq-skip-btn', 'cq-feedback',
+    'map-quiz-helper', 'helper-action-text', 'btn-hint', 'btn-show-answer', 'helper-hint-text', 'solved-log',
+    'guide-modal', 'guide-step-pill', 'guide-skip', 'guide-icon', 'guide-title', 'guide-body', 'guide-dots',
+    'guide-prev', 'guide-next', 'progress-modal', 'progress-close', 'progress-ok', 'pm-learned', 'pm-rounds',
+    'pm-avg', 'btn-reset-device',
   ].forEach((id) => { dom[id.replace(/-([a-z])/g, (_, ch) => ch.toUpperCase())] = $(id); });
 
   // ==================== HELPERS ====================
@@ -180,7 +216,7 @@
   const usesRegion = (cats) => cats.has('laender') || cats.has('hauptstaedte');
 
   let toastTimer = null;
-  function showToast(text, kind = 'info', duration = 1800) {
+  function showToast(text, kind = 'info', duration = 2000) {
     clearTimeout(toastTimer);
     dom.mapToast.textContent = text;
     dom.mapToast.className = `map-toast toast-${kind}`;
@@ -193,8 +229,9 @@
   }
   function updateSoundUI() { dom.btnSound.textContent = state.soundOn ? '🔊' : '🔇'; }
 
-  // ==================== GEOMETRY ====================
+  // ==================== GEOMETRY & STRICT GRADING ====================
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
   function distSeg(p, a, b) {
     const dx = b[0] - a[0], dy = b[1] - a[1];
     const len2 = dx * dx + dy * dy;
@@ -202,6 +239,7 @@
     t = Math.max(0, Math.min(1, t));
     return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
   }
+
   function pointInPoly(p, poly) {
     let inside = false;
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -210,11 +248,63 @@
     }
     return inside;
   }
+
   function polyDist(p, poly, closed) {
     let m = Infinity;
     const n = poly.length;
     for (let i = 0; i < n - (closed ? 0 : 1); i++) m = Math.min(m, distSeg(p, poly[i], poly[(i + 1) % n]));
     return m;
+  }
+
+  function polylineLength(pts) {
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) total += dist(pts[i - 1], pts[i]);
+    return total;
+  }
+
+  function resamplePolyline(pts, step) {
+    if (!pts.length) return [];
+    const out = [pts[0]];
+    let carry = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const segLen = dist(a, b);
+      if (segLen < 0.001) continue;
+      let d = step - carry;
+      while (d <= segLen) {
+        const t = d / segLen;
+        out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        d += step;
+      }
+      carry = segLen - (d - step);
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
+  }
+
+  function samplePolygonInterior(polys, gridN = 18, clipToMap = true) {
+    const all = polys.flat();
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const [x, y] of all) {
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    if (clipToMap) {
+      minX = Math.max(0, minX); maxX = Math.min(MAP_W, maxX);
+      minY = Math.max(0, minY); maxY = Math.min(MAP_H, maxY);
+    }
+    const w = Math.max(1, maxX - minX);
+    const h = Math.max(1, maxY - minY);
+    const pts = [];
+    for (let ix = 0; ix < gridN; ix++) {
+      const x = minX + ((ix + 0.5) / gridN) * w;
+      for (let iy = 0; iy < gridN; iy++) {
+        const y = minY + ((iy + 0.5) / gridN) * h;
+        if (polys.some((poly) => pointInPoly([x, y], poly))) pts.push([x, y]);
+      }
+    }
+    if (!pts.length) pts.push([(minX + maxX) / 2, (minY + maxY) / 2]);
+    return { pts, w, h };
   }
 
   const pathByIso = {};
@@ -246,27 +336,125 @@
     }
     return Infinity;
   }
-  function itemAnchors(item) {
-    if (item.kind === 'country') { const g = MAP.active[item.iso]; return [[g.labelX, g.labelY]]; }
-    const g = item.geo;
-    if (g.kind === 'point') return g.points;
-    if (g.kind === 'line') return g.lines.flat();
-    return [g.label, ...g.polys[0].filter((_, i) => i % 4 === 0)];
-  }
+
   function itemMaxDim(item) {
-    let pts;
     if (item.kind === 'country') {
       try { const b = pathByIso[item.iso].getBBox(); return Math.max(b.width, b.height); } catch { return 60; }
     }
     const g = item.geo;
     if (g.kind === 'point') return 0;
-    pts = g.kind === 'line' ? g.lines.flat() : g.polys.flat();
+    const pts = g.kind === 'line' ? g.lines.flat() : g.polys.flat();
     const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
     return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
   }
+
   function itemLabelPos(item) {
     if (item.kind === 'country') { const g = MAP.active[item.iso]; return { x: g.labelX, y: g.labelY, anchor: 'middle' }; }
     return { x: item.geo.label[0], y: item.geo.label[1], anchor: item.geo.anchor || 'middle' };
+  }
+
+  // Evaluate tracing a river or mountain ridge (almost 100% of the path!)
+  function gradeTrace(item, drawnPts) {
+    const lines = item.geo.lines;
+    const userSamples = resamplePolyline(drawnPts, 6);
+    if (userSamples.length < 4 || polylineLength(drawnPts) < 20) {
+      return { ok: false, reason: 'too-short', coverage: 0, precision: 0 };
+    }
+
+    // Build candidate routes (for Nil: White+Main, Blue+Main, or All branches)
+    const routes = [];
+    if (item.id === 'f:nil' && lines.length === 3) {
+      routes.push([...resamplePolyline(lines[0], 8), ...resamplePolyline(lines[2], 8)]);
+      routes.push([...resamplePolyline(lines[1], 8), ...resamplePolyline(lines[2], 8)]);
+    } else {
+      routes.push(lines.flatMap((l) => resamplePolyline(l, 8)));
+    }
+
+    // Precision: how much of user's stroke stays within ±5% (40px) of the river/line
+    let nearTarget = 0;
+    for (const up of userSamples) {
+      const d = Math.min(...lines.map((l) => polyDist(up, l, false)));
+      if (d <= TOL) nearTarget += 1;
+    }
+    const precision = nearTarget / userSamples.length;
+
+    // Coverage: best route coverage within ±5% (40px) of user's stroke
+    let bestCoverage = 0;
+    for (const route of routes) {
+      let covered = 0;
+      for (const tp of route) {
+        if (polyDist(tp, drawnPts, false) <= TOL) covered += 1;
+      }
+      bestCoverage = Math.max(bestCoverage, covered / route.length);
+    }
+
+    const ok = bestCoverage >= 0.85 && precision >= 0.80;
+    return {
+      ok,
+      coverage: bestCoverage,
+      precision,
+      score: Math.round(Math.min(bestCoverage, precision) * 100),
+      reason: bestCoverage < 0.85 ? 'coverage' : 'precision',
+    };
+  }
+
+  // Evaluate circling an area (Sahara, lakes, basins, seas — almost 100%!)
+  function gradeAreaCircle(item, drawnPts) {
+    const xs = drawnPts.map((p) => p[0]), ys = drawnPts.map((p) => p[1]);
+    const w = Math.max(...xs) - Math.min(...xs);
+    const h = Math.max(...ys) - Math.min(...ys);
+    const lassoDim = Math.max(w, h);
+    if (lassoDim < 18) return { ok: false, reason: 'too-small', coverage: 0, precision: 0 };
+
+    const targetPolys = item.geo.polys;
+    const lassoSample = samplePolygonInterior([drawnPts], 16, false);
+
+    // Open edge oceans (Atlantik / Indik): circle must be reasonably sized and >=85% inside the ocean
+    if (OPEN_OCEANS.has(item.id)) {
+      if (lassoDim < 48) return { ok: false, reason: 'too-small', coverage: 0, precision: 0 };
+      let insideOcean = 0;
+      for (const p of lassoSample.pts) {
+        if (targetPolys.some((poly) => pointInPoly(p, poly))) insideOcean += 1;
+      }
+      const prec = insideOcean / lassoSample.pts.length;
+      return { ok: prec >= 0.85, coverage: prec, precision: prec, score: Math.round(prec * 100), reason: 'precision' };
+    }
+
+    const targetSample = samplePolygonInterior(targetPolys, 18, true);
+    const targetDim = Math.max(targetSample.w, targetSample.h);
+    const edgeTol = Math.min(26, Math.max(12, targetDim * 0.24));
+
+    // Coverage (recall): % of target area inside user's circle (or within slight edge cushion)
+    let covered = 0;
+    for (const tp of targetSample.pts) {
+      if (pointInPoly(tp, drawnPts) || polyDist(tp, drawnPts, true) <= edgeTol) covered += 1;
+    }
+    const coverage = covered / targetSample.pts.length;
+
+    // Precision: % of user's circle inside target area (or within edge cushion)
+    let accurate = 0;
+    for (const lp of lassoSample.pts) {
+      if (
+        targetPolys.some((poly) => pointInPoly(lp, poly)) ||
+        Math.min(...targetPolys.map((poly) => polyDist(lp, poly, true))) <= edgeTol
+      ) {
+        accurate += 1;
+      }
+    }
+    const precision = accurate / lassoSample.pts.length;
+
+    const minCov = targetDim < 75 ? 0.80 : 0.82;
+    const minPrec = targetDim < 75 ? 0.65 : 0.78;
+    const ok = coverage >= minCov && precision >= minPrec;
+    return {
+      ok,
+      coverage,
+      precision,
+      minCov,
+      minPrec,
+      score: Math.round(((coverage + precision) / 2) * 100),
+      reason: coverage < minCov ? 'coverage' : 'precision',
+    };
   }
 
   // ==================== MAP INIT ====================
@@ -312,7 +500,7 @@
     return g;
   }
 
-  // ==================== ZOOM / PAN ====================
+  // ==================== ZOOM / PAN (INCL. 2-FINGER PINCH ON iPAD & iPHONE) ====================
   function applyTransform() {
     dom.mapViewport.setAttribute('transform', `translate(${state.tx.toFixed(1)},${state.ty.toFixed(1)}) scale(${state.zoom.toFixed(3)})`);
   }
@@ -321,7 +509,7 @@
     state.ty = Math.min(0, Math.max(MAP_H * (1 - state.zoom), state.ty));
   }
   function zoomAt(vx, vy, factor) {
-    const z2 = Math.max(1, Math.min(4, state.zoom * factor));
+    const z2 = Math.max(1, Math.min(5, state.zoom * factor));
     const px = (vx - state.tx) / state.zoom, py = (vy - state.ty) / state.zoom;
     state.zoom = z2;
     state.tx = vx - px * z2;
@@ -331,45 +519,111 @@
   }
   function resetZoom() { state.zoom = 1; state.tx = 0; state.ty = 0; applyTransform(); }
 
-  function clientToView(e) {
-    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(dom.africaSvg.getScreenCTM().inverse());
+  function clientXYToView(cx, cy) {
+    const pt = new DOMPoint(cx, cy).matrixTransform(dom.africaSvg.getScreenCTM().inverse());
     return [pt.x, pt.y];
   }
-  function clientToMap(e) {
-    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(dom.mapViewport.getScreenCTM().inverse());
+  function clientXYToMap(cx, cy) {
+    const pt = new DOMPoint(cx, cy).matrixTransform(dom.mapViewport.getScreenCTM().inverse());
     return [pt.x, pt.y];
   }
 
-  // ==================== POINTER INTERACTION ====================
-  const lassoAllowed = () => state.stage === 'test' && state.testMode === 'point' && state.quiz && !state.quiz.finished;
+  // ==================== POINTER & MULTI-TOUCH INTERACTION ====================
+  const drawingAllowed = () => state.stage === 'test' && state.testMode === 'point' && state.quiz && !state.quiz.finished;
 
   function initPointer() {
-    let down = null; // { x, y, view, moved, mode, pts, tx, ty }
-    let lassoEl = null;
+    const pointers = new Map(); // pointerId -> { x, y }
+    let down = null;
+    let strokeEl = null;
+    let pinch = null;
+    let ignoreUntilAllUp = false;
+
+    // Prevent iOS Safari native page pinch-zoom on the map area
+    const preventGesture = (e) => e.preventDefault();
+    dom.mapWrapper.addEventListener('gesturestart', preventGesture, { passive: false });
+    dom.mapWrapper.addEventListener('gesturechange', preventGesture, { passive: false });
+
+    function startPinch() {
+      // Cancel any active 1-finger stroke immediately
+      if (down) {
+        down = null;
+        strokeEl = null;
+        dom.layerDraw.innerHTML = '';
+      }
+      const [p1, p2] = [...pointers.values()];
+      const d0 = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      const midView = clientXYToView((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
+      const mapAnchor = [(midView[0] - state.tx) / state.zoom, (midView[1] - state.ty) / state.zoom];
+      pinch = { d0, startZoom: state.zoom, mapAnchor };
+      ignoreUntilAllUp = true;
+    }
 
     dom.mapWrapper.addEventListener('pointerdown', (e) => {
-      if (e.button !== undefined && e.button !== 0) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (e.target.closest('button, .summary-overlay, .zoom-controls')) return;
-      down = { x: e.clientX, y: e.clientY, moved: false, mode: null, pts: [clientToMap(e)], tx: state.tx, ty: state.ty, view: clientToView(e) };
+      e.preventDefault();
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       try { dom.mapWrapper.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+
+      if (pointers.size === 2) {
+        startPinch();
+        return;
+      }
+      if (pointers.size > 2 || ignoreUntilAllUp) return;
+
+      const curItem = state.quiz && state.quiz.currentId ? ITEM_BY_ID[state.quiz.currentId] : null;
+      const isTrace = drawingAllowed() && requiredAction(curItem) === 'trace';
+      down = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        moved: false,
+        mode: null,
+        isTrace,
+        pts: [clientXYToMap(e.clientX, e.clientY)],
+        tx: state.tx,
+        ty: state.ty,
+        view: clientXYToView(e.clientX, e.clientY),
+      };
     });
 
     dom.mapWrapper.addEventListener('pointermove', (e) => {
-      if (!down) return;
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pinch && pointers.size >= 2) {
+        const [p1, p2] = [...pointers.values()];
+        const d1 = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+        const midView = clientXYToView((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
+        const newZoom = Math.max(1, Math.min(5, pinch.startZoom * (d1 / pinch.d0)));
+        state.zoom = newZoom;
+        state.tx = midView[0] - pinch.mapAnchor[0] * newZoom;
+        state.ty = midView[1] - pinch.mapAnchor[1] * newZoom;
+        clampPan();
+        applyTransform();
+        return;
+      }
+
+      if (!down || down.id !== e.pointerId) return;
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
       if (!down.moved && moved > 9) {
         down.moved = true;
-        down.mode = lassoAllowed() ? 'lasso' : (state.zoom > 1 ? 'pan' : 'none');
-        if (down.mode === 'lasso') {
+        down.mode = drawingAllowed() ? 'draw' : (state.zoom > 1 ? 'pan' : 'none');
+        if (down.mode === 'draw') {
           dom.layerDraw.innerHTML = '';
-          lassoEl = el('path', { class: 'lasso-path' }, dom.layerDraw);
+          strokeEl = el('path', { class: down.isTrace ? 'trace-path' : 'lasso-path' }, dom.layerDraw);
         }
       }
-      if (down.mode === 'lasso') {
-        down.pts.push(clientToMap(e));
-        lassoEl.setAttribute('d', 'M' + down.pts.map((q) => `${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('L') + 'Z');
+      if (down.mode === 'draw') {
+        const mapPt = clientXYToMap(e.clientX, e.clientY);
+        const prev = down.pts[down.pts.length - 1];
+        if (!prev || dist(prev, mapPt) >= 2.5) {
+          down.pts.push(mapPt);
+          const pathStr = 'M' + down.pts.map((q) => `${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('L') + (down.isTrace ? '' : 'Z');
+          strokeEl.setAttribute('d', pathStr);
+        }
       } else if (down.mode === 'pan') {
-        const v = clientToView(e);
+        const v = clientXYToView(e.clientX, e.clientY);
         state.tx = down.tx + (v[0] - down.view[0]);
         state.ty = down.ty + (v[1] - down.view[1]);
         down.view = v; down.tx = state.tx; down.ty = state.ty;
@@ -378,28 +632,42 @@
       }
     });
 
-    const finish = (e) => {
-      if (!down) return;
-      const d = down;
-      down = null;
-      if (!d.moved) onMapClick(d.pts[0]);
-      else if (d.mode === 'lasso') {
-        if (d.pts.length < 5) onMapClick(d.pts[0]);
-        else onLasso(d.pts, lassoEl);
+    const release = (e, cancelled) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) pinch = null;
+      if (pointers.size === 0 && ignoreUntilAllUp) {
+        ignoreUntilAllUp = false;
+        down = null;
+        strokeEl = null;
+        return;
       }
-      lassoEl = null;
+      if (!down || down.id !== e.pointerId) return;
+      const d = down;
+      const elRef = strokeEl;
+      down = null;
+      strokeEl = null;
+      if (cancelled || ignoreUntilAllUp) {
+        dom.layerDraw.innerHTML = '';
+        return;
+      }
+      if (!d.moved) onMapClick(d.pts[0]);
+      else if (d.mode === 'draw') {
+        if (d.pts.length < 4) onMapClick(d.pts[0]);
+        else onDrawComplete(d.pts, elRef);
+      }
     };
-    dom.mapWrapper.addEventListener('pointerup', finish);
-    dom.mapWrapper.addEventListener('pointercancel', () => { down = null; dom.layerDraw.innerHTML = ''; });
+
+    dom.mapWrapper.addEventListener('pointerup', (e) => release(e, false));
+    dom.mapWrapper.addEventListener('pointercancel', (e) => release(e, true));
 
     dom.mapWrapper.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const [vx, vy] = clientToView(e);
+      const [vx, vy] = clientXYToView(e.clientX, e.clientY);
       zoomAt(vx, vy, e.deltaY < 0 ? 1.18 : 1 / 1.18);
     }, { passive: false });
 
-    dom.zoomIn.addEventListener('click', () => zoomAt(MAP_W / 2, MAP_H / 2, 1.3));
-    dom.zoomOut.addEventListener('click', () => zoomAt(MAP_W / 2, MAP_H / 2, 1 / 1.3));
+    dom.zoomIn.addEventListener('click', () => zoomAt(MAP_W / 2, MAP_H / 2, 1.35));
+    dom.zoomOut.addEventListener('click', () => zoomAt(MAP_W / 2, MAP_H / 2, 1 / 1.35));
     dom.zoomReset.addEventListener('click', resetZoom);
   }
 
@@ -417,7 +685,7 @@
     renderCountryStyles();
     renderFeatures();
     renderLabels();
-    dom.mapWrapper.classList.toggle('mode-point', lassoAllowed());
+    dom.mapWrapper.classList.toggle('mode-point', drawingAllowed());
   }
 
   function renderCountryStyles() {
@@ -452,7 +720,7 @@
   function renderFeatures() {
     dom.layerFeatBelow.innerHTML = '';
     dom.layerFeatAbove.innerHTML = '';
-    const list = []; // [item, cls]
+    const list = [];
     const q = state.quiz;
 
     if (state.stage === 'learn') {
@@ -464,7 +732,6 @@
         else if (state.learnTab === 'list' && state.selectedId === it.id) cls = 'feat-selected';
         list.push([it, cls]);
       }
-      // keep target visible in flashcards even if its category filter changed
       if (target && ITEM_BY_ID[target] && ITEM_BY_ID[target].kind !== 'country' && !list.some(([i]) => i.id === target)) {
         list.push([ITEM_BY_ID[target], 'feat-target']);
       }
@@ -480,7 +747,6 @@
       }
     }
 
-    // draw larger shapes first so small ones stay on top
     list.sort((a, b) => itemMaxDim(b[0]) - itemMaxDim(a[0]));
     for (const [it, cls] of list) {
       const parent = it.cat === 'meere' && it.geo && it.geo.kind === 'area' ? dom.layerFeatBelow : dom.layerFeatAbove;
@@ -514,9 +780,8 @@
       const q = state.quiz;
       for (const [id, grade] of Object.entries(q.solved)) {
         const it = ITEM_BY_ID[id];
-        if (state.testMode === 'capital') {
-          add(ITEM_BY_ID['c:' + it.iso]);
-        } else add(it, it.kind === 'country' ? '' : `lbl-g${grade}`);
+        if (state.testMode === 'capital') add(ITEM_BY_ID['c:' + it.iso]);
+        else add(it, it.kind === 'country' ? '' : `lbl-g${grade}`);
       }
     }
     dom.layerLabels.appendChild(frag);
@@ -534,7 +799,7 @@
       b.title = c.label;
       b.innerHTML = `<span class="chip-check">${on ? '✓' : ''}</span>${c.icon} ${esc(c.short || c.label)} <span style="opacity:.6">(${count})</span>`;
       b.addEventListener('click', () => {
-        if (on && set.size === 1) { showToast('Mindestens eine Kategorie muss ausgewählt sein', 'info', 1500); return; }
+        if (on && set.size === 1) { showToast('Mindestens eine Kategorie bleibt an', 'info', 1500); return; }
         if (on) set.delete(c.id); else set.add(c.id);
         saveState();
         onChange();
@@ -556,6 +821,14 @@
     }
   }
 
+  function updateFilterSummaries() {
+    const lCount = learnItems().length;
+    dom.learnFilterSummary.textContent = `${state.learnCats.size} Kat. · ${lCount} Begriffe`;
+    const modeNames = { point: 'Auf Karte zeigen', name: 'Benennen', capital: 'Hauptstädte' };
+    const tCount = buildPool().length;
+    dom.testFilterSummary.textContent = `${modeNames[state.testMode]} · ${tCount}`;
+  }
+
   // ==================== STAGE ====================
   function setStage(stage) {
     state.stage = stage;
@@ -567,8 +840,16 @@
     dom.legendTest.classList.toggle('hidden', stage !== 'test');
     dom.summaryOverlay.classList.add('hidden');
     dom.layerDraw.innerHTML = '';
-    if (stage === 'learn') { stopTimer(); state.quiz = null; renderLearnUI(); }
-    else startQuiz();
+    if (stage === 'learn') {
+      stopTimer();
+      state.quiz = null;
+      renderLearnUI();
+    } else {
+      if (window.innerWidth <= 640 && dom.testSettingsDrawer) {
+        dom.testSettingsDrawer.open = false;
+      }
+      startQuiz();
+    }
   }
 
   // ==================== LEARN ====================
@@ -583,10 +864,10 @@
       return;
     }
     dom.mapBanner.innerHTML = state.revealMode
-      ? `<div class="banner-prompt"><span class="banner-label">Aufdecken-Modus:</span><span class="banner-target">Klicke etwas auf der Karte an</span></div>
-         <span class="banner-sub">Erst selbst überlegen, dann klicken!</span>`
-      : `<div class="banner-prompt"><span class="banner-label">Lernmodus:</span><span class="banner-target">Präge dir alles gut ein</span></div>
-         <span class="banner-sub">Klicke auf Karte oder Liste für Merkhilfen</span>`;
+      ? `<div class="banner-prompt"><span class="banner-label">Aufdecken:</span><span class="banner-target">Tippe etwas auf der Karte an</span></div>
+         <span class="banner-sub">Erst überlegen, dann tippen</span>`
+      : `<div class="banner-prompt"><span class="banner-label">Lernen:</span><span class="banner-target">Tippe auf Karte oder Liste</span></div>
+         <span class="banner-sub">2 Finger zum Zoomen</span>`;
   }
 
   function toggleLearned(id) {
@@ -672,7 +953,7 @@
     if (has) {
       const it = ITEM_BY_ID[state.fcQueue[state.fcIndex]];
       dom.fcCounter.textContent = `Karte ${state.fcIndex + 1} / ${state.fcQueue.length}`;
-      dom.fcBadge.textContent = it.kind === 'country' ? 'Welches Land ist markiert? (+ Hauptstadt)' : it.kind === 'capital' ? 'Welche Hauptstadt ist markiert?' : `Was ist markiert? · ${catLabel(it.cat)}`;
+      dom.fcBadge.textContent = it.kind === 'country' ? 'Welches Land ist markiert?' : it.kind === 'capital' ? 'Welche Hauptstadt?' : catLabel(it.cat);
       dom.fcFront.classList.toggle('hidden', state.fcRevealed);
       dom.fcBack.classList.toggle('hidden', !state.fcRevealed);
       if (state.fcRevealed) {
@@ -703,6 +984,7 @@
     renderCatChips(dom.learnCats, state.learnCats, onFilterChange);
     dom.learnRegionWrap.classList.toggle('hidden', !usesRegion(state.learnCats));
     renderRegionPills(dom.learnRegions, state.learnRegion, (r) => { state.learnRegion = r; onFilterChange(); });
+    updateFilterSummaries();
 
     if (state.learnTab === 'list') {
       renderSelectedCard();
@@ -720,7 +1002,6 @@
     if (state.learnTab !== 'list') return;
     const items = learnItems();
     const labelsShown = state.showNames && !state.revealMode;
-    // 1) labels
     if (labelsShown) {
       let best = null, bd = 16;
       for (const it of items) {
@@ -730,7 +1011,6 @@
       }
       if (best) return selectItem(best.id);
     }
-    // 2) points & lines nearby
     let best = null, bd = 14 / state.zoom + 4;
     for (const it of items) {
       if (it.kind === 'country' || it.geo.kind === 'area') continue;
@@ -738,7 +1018,6 @@
       if (d < bd) { bd = d; best = it; }
     }
     if (best) return selectItem(best.id);
-    // 3) small areas (lakes, highlands…) before countries, big areas after
     const areas = items.filter((it) => it.kind !== 'country' && it.geo.kind === 'area' && itemDistance(it, p) === 0)
       .sort((a, b) => itemMaxDim(a) - itemMaxDim(b));
     if (areas.length && itemMaxDim(areas[0]) < 90) return selectItem(areas[0].id);
@@ -804,6 +1083,7 @@
     dom.cqStyleType.classList.toggle('active', state.cqStyle === 'type');
     dom.cqMcWrap.classList.toggle('hidden', state.cqStyle !== 'mc');
     dom.cqTypeForm.classList.toggle('hidden', state.cqStyle !== 'type');
+    updateFilterSummaries();
   }
 
   function renderTestBanner() {
@@ -815,11 +1095,26 @@
       return;
     }
     const it = ITEM_BY_ID[q.currentId];
-    const pos = `${q.currentIndex + 1} von ${q.queue.length}`;
+    const pos = `${q.currentIndex + 1} / ${q.queue.length}`;
     if (state.testMode === 'point') {
-      const label = it.kind === 'country' ? 'Klicke auf das Land:' : it.kind === 'capital' ? 'Zeige die Hauptstadt:' : 'Zeige:';
-      dom.mapBanner.innerHTML = `<div class="banner-prompt"><span class="banner-label">${label}</span><span class="banner-target">${esc(it.name)}</span></div>
+      const act = requiredAction(it);
+      const labelMap = {
+        country: '👆 Land antippen:',
+        point: '🎯 Genau antippen (±5 %):',
+        trace: '〰️ Verlauf nachzeichnen:',
+        circle: '⭕ Ganz einkreisen:',
+      };
+      dom.mapBanner.innerHTML = `<div class="banner-prompt"><span class="banner-label">${labelMap[act]}</span><span class="banner-target">${esc(it.name)}</span></div>
         <span class="banner-sub">${catLabel(it.cat)} · ${pos}</span>`;
+      if (dom.helperActionText) {
+        const tipMap = {
+          country: '<strong>👆 Tippe direkt ins Land</strong> (oder kreise es ein). Nach 3 Fehlern blinkt es.',
+          point: '<strong>🎯 Tippe genau auf die Stelle</strong> (max. <strong>5 %</strong> daneben). Mit 2 Fingern kannst du zoomen.',
+          trace: '<strong>〰️ Zeichne den ganzen Verlauf</strong> mit einem Finger nach (fast 100 % entlang der Linie).',
+          circle: '<strong>⭕ Kreise das ganze Gebiet</strong> möglichst genau ein (nicht zu klein, nicht zu groß).',
+        };
+        dom.helperActionText.innerHTML = tipMap[act];
+      }
     } else if (state.testMode === 'name') {
       dom.mapBanner.innerHTML = `<div class="banner-prompt"><span class="banner-label">Was ist gelb markiert?</span><span class="banner-target">${catLabel(it.cat)}</span></div>
         <span class="banner-sub">${pos}</span>`;
@@ -885,7 +1180,7 @@
       dom.cqTypeInput.disabled = false;
       dom.cqSubmitBtn.textContent = 'Prüfen';
       dom.cqSkipBtn.disabled = false;
-      setTimeout(() => dom.cqTypeInput.focus(), 20);
+      if (window.innerWidth > 768) setTimeout(() => dom.cqTypeInput.focus(), 20);
     }
   }
 
@@ -928,7 +1223,7 @@
     const grade = q.usedReveal ? 4 : Math.min(4, q.attempts + 1);
     q.streak = grade === 1 ? q.streak + 1 : 0;
     playTone('ok');
-    showToast(msg, 'ok', 1500);
+    showToast(msg, 'ok', 1600);
     advance(grade);
   }
 
@@ -938,10 +1233,10 @@
     q.attempts += 1;
     q.streak = 0;
     playTone('wrong');
-    showToast(msg, 'wrong', 2000);
+    showToast(msg, 'wrong', 2200);
     if (q.attempts >= 3 && !q.hintPulsing) {
       q.hintPulsing = true;
-      showToast(`${msg} – die Lösung blinkt jetzt`, 'wrong', 2200);
+      showToast(`${msg} – die Lösung blinkt jetzt!`, 'wrong', 2400);
       renderMap();
     }
     renderStats();
@@ -954,53 +1249,104 @@
     const q = state.quiz;
     if (!q || q.finished || !q.currentId || state.testMode !== 'point') return;
     const it = ITEM_BY_ID[q.currentId];
-    if (it.kind === 'country') {
+    const act = requiredAction(it);
+
+    if (act === 'trace') {
+      showToast(`〰️ Bitte den ganzen Verlauf von „${it.name}“ nachzeichnen!`, 'info', 2200);
+      return;
+    }
+    if (act === 'circle') {
+      showToast(`⭕ Bitte „${it.name}“ komplett einkreisen!`, 'info', 2200);
+      return;
+    }
+    if (act === 'country') {
       if (insideCountry(it.iso, p)) { drawMarker(p, true); registerCorrect(`✓ Richtig: ${it.name}!`); return; }
       const c = countryAt(p);
-      if (c && q.solved['c:' + c.iso]) { showToast(`Bereits gelöst: ${c.name}`, 'info', 1300); return; }
+      if (c && q.solved['c:' + c.iso]) { showToast(`Schon gelöst: ${c.name}`, 'info', 1300); return; }
       drawMarker(p, false);
       registerWrong(c ? `Das war ${c.name}` : 'Daneben – das ist keines deiner Länder');
       return;
     }
+
+    // Point (capitals, Gibraltar, peaks, small islands) — strict ±5 %!
     const d = itemDistance(it, p);
     if (d <= TOL) {
       drawMarker(p, true);
-      registerCorrect(d === 0 ? `✓ Genau getroffen: ${it.name}!` : `✓ Richtig: ${it.name} (${pct(d)} % daneben)`);
+      registerCorrect(d <= 8 ? `✓ Volltreffer: ${it.name}!` : `✓ Richtig: ${it.name} (${pct(d)} % daneben)`);
     } else {
       drawMarker(p, false, true);
-      registerWrong(`Daneben – ${pct(d)} % entfernt (erlaubt: 10 %)`);
+      registerWrong(`Daneben – ${pct(d)} % entfernt (max. 5 % erlaubt)`);
     }
   }
 
-  function onLasso(pts, lassoEl) {
+  function onDrawComplete(pts, strokeEl) {
     const q = state.quiz;
     if (!q || !q.currentId) return;
     const it = ITEM_BY_ID[q.currentId];
+    const act = requiredAction(it);
+    const finishStroke = (cls) => {
+      if (strokeEl) { strokeEl.classList.add(cls); strokeEl.classList.add('fade-out'); }
+    };
+
+    if (act === 'trace') {
+      const res = gradeTrace(it, pts);
+      if (res.ok) {
+        finishStroke('ok');
+        registerCorrect(`✓ Super nachgezeichnet: ${it.name} (${res.score} %)`);
+      } else {
+        finishStroke('bad');
+        if (res.reason === 'too-short') registerWrong('Zu kurz gezeichnet – bitte den ganzen Verlauf nachzeichnen!');
+        else if (res.reason === 'coverage') registerWrong(`Noch nicht komplett (${Math.round(res.coverage * 100)} % vom Verlauf – mind. 85 % nötig)`);
+        else registerWrong(`Zu weit neben dem Verlauf (${Math.round(res.precision * 100)} % genau – mind. 80 % nötig)`);
+      }
+      return;
+    }
+
+    if (act === 'circle') {
+      const res = gradeAreaCircle(it, pts);
+      if (res.ok) {
+        finishStroke('ok');
+        registerCorrect(`✓ Super eingekreist: ${it.name} (${res.score} %)`);
+      } else {
+        finishStroke('bad');
+        if (res.reason === 'too-small') registerWrong('Kreis zu klein – bitte das ganze Gebiet einkreisen!');
+        else if (res.reason === 'coverage') registerWrong(`Nicht ganz eingekreist (${Math.round(res.coverage * 100)} % abgedeckt)`);
+        else registerWrong(`Kreis zu ungenau / zu groß (${Math.round(res.precision * 100)} % im Gebiet)`);
+      }
+      return;
+    }
+
+    // Country or Point circled tightly
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
     const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
     const centroid = [xs.reduce((a, b) => a + b, 0) / xs.length, ys.reduce((a, b) => a + b, 0) / ys.length];
-    const limit = Math.max(MAP_W * 0.3, itemMaxDim(it) * 1.6);
-    const finishLasso = (cls) => {
-      if (lassoEl) { lassoEl.classList.add(cls); lassoEl.parentNode && lassoEl.classList.add('fade-out'); }
-    };
-    if (size > limit) {
-      finishLasso('bad');
-      showToast('Kreis zu groß – bitte genauer einkreisen!', 'info', 1800);
+    if (act === 'country') {
+      const limit = Math.max(MAP_W * 0.22, itemMaxDim(it) * 1.45);
+      if (size > limit) { finishStroke('bad'); showToast('Kreis zu groß – bitte direkt ins Land tippen!', 'info', 1800); return; }
+      const g = MAP.active[it.iso];
+      if (insideCountry(it.iso, centroid) || pointInPoly([g.labelX, g.labelY], pts)) {
+        finishStroke('ok');
+        registerCorrect(`✓ Richtig: ${it.name}!`);
+      } else {
+        finishStroke('bad');
+        registerWrong('Daneben eingekreist');
+      }
       return;
     }
-    let hit;
-    if (it.kind === 'country') {
-      hit = insideCountry(it.iso, centroid) || itemAnchors(it).some((a) => pointInPoly(a, pts));
-    } else {
-      hit = itemDistance(it, centroid) <= TOL || itemAnchors(it).some((a) => pointInPoly(a, pts));
+
+    // Point circled
+    if (size > TOL * 2.6) {
+      finishStroke('bad');
+      showToast('Kreis zu groß – bitte genau auf den Punkt tippen (±5 %)!', 'info', 1800);
+      return;
     }
-    if (hit) {
-      finishLasso('ok');
-      registerCorrect(`✓ Richtig eingekreist: ${it.name}!`);
+    const d = itemDistance(it, centroid);
+    if (d <= TOL || it.geo.points.some((pt) => pointInPoly(pt, pts))) {
+      finishStroke('ok');
+      registerCorrect(`✓ Richtig: ${it.name}!`);
     } else {
-      finishLasso('bad');
-      const d = it.kind === 'country' ? null : itemDistance(it, centroid);
-      registerWrong(d !== null && isFinite(d) ? `Daneben eingekreist – ${pct(d)} % entfernt` : 'Daneben eingekreist');
+      finishStroke('bad');
+      registerWrong(`Daneben – ${pct(d)} % entfernt (max. 5 % erlaubt)`);
     }
   }
 
@@ -1063,7 +1409,7 @@
     } else {
       q.attempts += 1; q.streak = 0;
       playTone('wrong');
-      showFeedback(false, 'Falsch – versuch es nochmal oder klicke auf „Auflösen“.');
+      showFeedback(false, 'Falsch – versuch es nochmal oder tippe auf „Auflösen“.');
       dom.cqTypeInput.select();
       renderStats();
     }
@@ -1091,11 +1437,13 @@
     const key = `${state.testMode}|${state.testMode === 'capital' ? '-' : [...state.testCats].sort().join(',')}|${state.testRegion}`;
     const prev = state.bestScores[key];
     let isNewBest = false;
+    state.roundsCompleted += 1;
+    state.accuracySum += acc;
     if (!q.isRetry && (!prev || acc > prev.acc || (acc === prev.acc && q.elapsedSec < prev.sec))) {
       state.bestScores[key] = { acc, sec: q.elapsedSec };
-      saveState();
       isNewBest = true;
     }
+    saveState();
     const best = state.bestScores[key];
     playTone('win');
     const g1 = q.history.filter((h) => h.grade === 1).length;
@@ -1105,7 +1453,7 @@
 
     dom.summaryTrophy.textContent = acc >= 90 ? '🏆' : acc >= 70 ? '🌟' : '💪';
     dom.summaryTitle.textContent = acc === 100 ? 'Perfekt! 100 % geschafft!' : 'Runde abgeschlossen!';
-    dom.summarySubtitle.textContent = isNewBest ? 'Neue persönliche Bestleistung!' : `${q.queue.length} Begriffe getestet`;
+    dom.summarySubtitle.textContent = isNewBest ? 'Neue Bestleistung auf diesem Gerät!' : `${q.queue.length} Begriffe getestet`;
     dom.summaryAccuracy.textContent = `${acc}%`;
     dom.summaryTime.textContent = formatTime(q.elapsedSec);
     dom.summaryBest.textContent = best ? `${best.acc}% · ${formatTime(best.sec)}` : `${acc}%`;
@@ -1130,12 +1478,116 @@
     dom.summaryOverlay.classList.remove('hidden');
   }
 
+  // ==================== FIRST-OPEN GERMAN GUIDE ====================
+  const GUIDE_STEPS = [
+    {
+      icon: '🌍',
+      title: 'Willkommen beim Afrika-Trainer!',
+      body: `<p>Hier übst du alle <strong>Länder, Hauptstädte, Flüsse, Wüsten, Gebirge, Seen &amp; Becken</strong> Afrikas.</p>
+        <ul class="guide-list">
+          <li><strong>1. Lernen:</strong> Schau dir alles erst auf der Karte oder mit Lernkarten an.</li>
+          <li><strong>2. Testen:</strong> Danach prüfst du dich selbst!</li>
+        </ul>`,
+    },
+    {
+      icon: '🎛️',
+      title: 'Wähle deine Kategorien',
+      body: `<p>Du musst nicht alles auf einmal lernen!</p>
+        <ul class="guide-list">
+          <li>Tippe einfach auf die <strong>Kategorien</strong> (z. B. nur Flüsse &amp; Wüsten), um sie an- oder auszuschalten.</li>
+          <li>Funktioniert sowohl beim <strong>Lernen</strong> als auch im <strong>Test</strong>.</li>
+        </ul>`,
+    },
+    {
+      icon: '🎯',
+      title: 'So funktioniert der Test',
+      body: `<ul class="guide-list">
+          <li><strong>👆 Länder &amp; Punkte:</strong> Genau antippen (max. <strong>5 %</strong> daneben).</li>
+          <li><strong>〰️ Flüsse &amp; Gebirgszüge:</strong> Mit dem Finger den <strong>ganzen Verlauf nachzeichnen</strong>.</li>
+          <li><strong>⭕ Wüsten, Seen, Becken &amp; Meere:</strong> Das <strong>ganze Gebiet genau einkreisen</strong>.</li>
+        </ul>`,
+    },
+    {
+      icon: '🤏',
+      title: 'Zoomen & dein Fortschritt',
+      body: `<ul class="guide-list">
+          <li><strong>2 Finger:</strong> Einfach auf der Karte zusammen- oder auseinanderziehen zum <strong>Zoomen &amp; Verschieben</strong>.</li>
+          <li><strong>🔒 Nur auf diesem Gerät:</strong> Dein Stand und deine Bestleistungen bleiben privat auf deinem Handy/iPad.</li>
+        </ul>
+        <p style="font-size:0.84rem;text-align:center;">Über <strong>?</strong> oben rechts kannst du diese Anleitung jederzeit wieder öffnen.</p>`,
+    },
+  ];
+
+  function renderGuideStep() {
+    const s = GUIDE_STEPS[state.guideStep];
+    dom.guideStepPill.textContent = `Schritt ${state.guideStep + 1} von ${GUIDE_STEPS.length}`;
+    dom.guideIcon.textContent = s.icon;
+    dom.guideTitle.textContent = s.title;
+    dom.guideBody.innerHTML = s.body;
+    dom.guideDots.innerHTML = GUIDE_STEPS.map((_, i) => `<span class="guide-dot${i === state.guideStep ? ' active' : ''}"></span>`).join('');
+    dom.guidePrev.classList.toggle('hidden', state.guideStep === 0);
+    dom.guideNext.textContent = state.guideStep === GUIDE_STEPS.length - 1 ? 'Los geht’s! 🚀' : 'Weiter →';
+  }
+
+  function openGuide() {
+    state.guideStep = 0;
+    renderGuideStep();
+    dom.guideModal.classList.remove('hidden');
+  }
+
+  function closeGuide() {
+    dom.guideModal.classList.add('hidden');
+    if (!state.onboardingDone) {
+      state.onboardingDone = true;
+      saveState();
+    }
+  }
+
+  // ==================== LOCAL DEVICE PROGRESS MODAL ====================
+  function openProgressModal() {
+    dom.pmLearned.textContent = `${state.learned.size} / ${ITEMS.length}`;
+    dom.pmRounds.textContent = String(state.roundsCompleted);
+    dom.pmAvg.textContent = state.roundsCompleted > 0 ? `${Math.round(state.accuracySum / state.roundsCompleted)}%` : '—';
+    dom.progressModal.classList.remove('hidden');
+  }
+
+  function resetDeviceProgress() {
+    if (!window.confirm('Wirklich deinen gesamten Fortschritt auf diesem Gerät löschen?')) return;
+    state.learned.clear();
+    state.bestScores = {};
+    state.roundsCompleted = 0;
+    state.accuracySum = 0;
+    saveState();
+    updateMasteryUI();
+    dom.progressModal.classList.add('hidden');
+    if (state.stage === 'learn') renderLearnUI();
+    showToast('Fortschritt auf diesem Gerät zurückgesetzt', 'info', 2000);
+  }
+
   // ==================== EVENTS ====================
   function bindEvents() {
     dom.tabLearn.addEventListener('click', () => setStage('learn'));
     dom.tabTest.addEventListener('click', () => setStage('test'));
     dom.btnSound.addEventListener('click', () => { state.soundOn = !state.soundOn; saveState(); updateSoundUI(); });
+    dom.btnHelp.addEventListener('click', openGuide);
+    dom.btnProgressInfo.addEventListener('click', openProgressModal);
 
+    // Guide modal
+    dom.guideSkip.addEventListener('click', closeGuide);
+    dom.guidePrev.addEventListener('click', () => { if (state.guideStep > 0) { state.guideStep -= 1; renderGuideStep(); } });
+    dom.guideNext.addEventListener('click', () => {
+      if (state.guideStep < GUIDE_STEPS.length - 1) { state.guideStep += 1; renderGuideStep(); }
+      else closeGuide();
+    });
+    dom.guideModal.addEventListener('click', (e) => { if (e.target === dom.guideModal) closeGuide(); });
+
+    // Progress modal
+    dom.progressClose.addEventListener('click', () => dom.progressModal.classList.add('hidden'));
+    dom.progressOk.addEventListener('click', () => dom.progressModal.classList.add('hidden'));
+    dom.progressModal.addEventListener('click', (e) => { if (e.target === dom.progressModal) dom.progressModal.classList.add('hidden'); });
+    dom.btnResetDevice.addEventListener('click', resetDeviceProgress);
+
+    // Learn controls
     dom.subtabList.addEventListener('click', () => { state.learnTab = 'list'; renderLearnUI(); });
     dom.subtabCards.addEventListener('click', () => { state.learnTab = 'cards'; initFlashcards(); renderLearnUI(); });
 
@@ -1202,7 +1654,7 @@
       if (!q || !q.currentId) return;
       q.hintPulsing = true; q.usedReveal = true; q.streak = 0;
       renderMap(); renderStats();
-      showToast('Die Lösung blinkt jetzt – zeig drauf!', 'info', 2000);
+      showToast('Die Lösung blinkt jetzt – zeichne/tippe sie an!', 'info', 2200);
     });
 
     dom.cqStyleMc.addEventListener('click', () => { state.cqStyle = 'mc'; renderTestControls(); renderAnswerQuestion(); });
@@ -1215,6 +1667,10 @@
 
     window.addEventListener('keydown', (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      if (!dom.guideModal.classList.contains('hidden')) {
+        if (e.key === 'Escape') closeGuide();
+        return;
+      }
       if (state.stage === 'learn' && state.learnTab === 'cards') {
         if (e.code === 'Space' && !state.fcRevealed && state.fcIndex < state.fcQueue.length) {
           e.preventDefault(); state.fcRevealed = true; renderFlashcardUI();
@@ -1233,4 +1689,5 @@
   updateMasteryUI();
   updateSoundUI();
   renderLearnUI();
+  if (!state.onboardingDone) openGuide();
 })();
