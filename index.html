@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="theme-color" content="#ffffff" />
-  <title>Afrika-Trainer — Länder, Hauptstädte &amp; Topografie</title>
+  <title>Topo Trainer — Afrika</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,7 +14,7 @@
     <div class="header-left">
       <div class="brand">
         <span class="brand-icon" aria-hidden="true">🌍</span>
-        <span class="brand-title">Afrika-Trainer</span>
+        <span class="brand-title">Topo Trainer</span>
         <span class="brand-badge">Länder · Hauptstädte · Topografie</span>
       </div>
       <nav class="stage-switcher" aria-label="Hauptmodus">
@@ -98,7 +98,7 @@
           <span class="legend-item"><i class="swatch swatch-try2"></i> 2. Versuch</span>
           <span class="legend-item"><i class="swatch swatch-try3"></i> 3. Versuch</span>
           <span class="legend-item"><i class="swatch swatch-try4"></i> 4.+ / Tipp</span>
-          <span class="legend-item legend-tip">🤏 2 Finger = Zoomen · ±5 % genau</span>
+          <span class="legend-item legend-tip">🤏 2 Finger = Zoomen · 0–1 % Fehlergrenze</span>
         </div>
       </div>
     </section>
@@ -212,7 +212,7 @@
 
         <div id="map-quiz-helper" class="map-quiz-helper">
           <div class="helper-card">
-            <p id="helper-action-text"><strong>👆 Punkt / Land:</strong> genau antippen (±5 %). <strong>〰️ Fluss / Gebirge:</strong> Verlauf nachzeichnen. <strong>⭕ Wüste / See / Becken:</strong> ganz einkreisen.</p>
+            <p id="helper-action-text"><strong>👆 Punkt / Land:</strong> genau antippen (0–1 %). <strong>〰️ Fluss / Gebirge:</strong> Verlauf nachzeichnen. <strong>⭕ Wüste / See / Becken:</strong> ganz einkreisen.</p>
             <div class="helper-actions">
               <button id="btn-hint" class="btn btn-secondary btn-sm" type="button">💡 Tipp</button>
               <button id="btn-show-answer" class="btn btn-ghost btn-sm" type="button">Auflösen</button>
@@ -224,14 +224,14 @@
 
         <details class="filter-drawer" id="test-settings-drawer" open>
           <summary class="filter-summary">
-            <span>Modus &amp; Kategorien</span>
+            <span>Was willst du testen?</span>
             <span class="filter-summary-hint" id="test-filter-summary">Auf Karte zeigen</span>
           </summary>
           <div class="test-config">
             <div class="mode-grid" id="test-mode-selector">
               <button class="mode-btn active" type="button" data-testmode="point">
                 <span class="mode-title">🎯 Auf der Karte zeigen</span>
-                <span class="mode-desc">Tippen (±5 %), nachzeichnen oder einkreisen</span>
+                <span class="mode-desc">Tippen (0–1 %), nachzeichnen oder einkreisen</span>
               </button>
               <button class="mode-btn" type="button" data-testmode="name">
                 <span class="mode-title">✍️ Benennen</span>
@@ -248,10 +248,12 @@
                 <span class="config-label">Kategorien im Test</span>
                 <span class="cat-quick">
                   <button class="text-btn" type="button" data-quick="test-all">Alle</button>
+                  <button class="text-btn" type="button" data-quick="test-laender">Nur Länder</button>
                   <button class="text-btn" type="button" data-quick="test-topo">Nur Topografie</button>
                 </span>
               </div>
               <div class="cat-chips" id="test-cats"></div>
+              <button id="btn-custom-pick" class="btn btn-secondary btn-sm btn-block" type="button">☑️ Einzelne Begriffe auswählen</button>
             </div>
             <div id="test-region-wrap" class="region-wrap">
               <span class="config-label">Länder-Region</span>
@@ -276,7 +278,7 @@
         <button id="guide-skip" class="text-btn" type="button">Überspringen</button>
       </div>
       <div class="guide-icon" id="guide-icon" aria-hidden="true">🌍</div>
-      <h2 id="guide-title" class="guide-title">Willkommen beim Afrika-Trainer!</h2>
+      <h2 id="guide-title" class="guide-title">Willkommen beim Topo Trainer!</h2>
       <div id="guide-body" class="guide-body"></div>
       <div class="guide-dots" id="guide-dots" aria-hidden="true"></div>
       <div class="guide-actions">
@@ -302,6 +304,26 @@
       <div class="guide-actions" style="margin-top:8px;">
         <button id="btn-reset-device" class="btn btn-danger-soft" type="button">Fortschritt löschen</button>
         <button id="progress-ok" class="btn btn-primary" type="button">Fertig</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== CUSTOM TEST PICKER MODAL ==================== -->
+  <div id="picker-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+    <div class="modal-card picker-card">
+      <div class="guide-top">
+        <h2 id="picker-title" style="margin:0;font-size:1.12rem;">Was möchtest du testen?</h2>
+        <button id="picker-close" class="icon-btn" type="button" aria-label="Schließen">✕</button>
+      </div>
+      <div class="picker-toolbar">
+        <button id="picker-select-all" class="btn btn-secondary btn-sm" type="button">Alle an</button>
+        <button id="picker-select-none" class="btn btn-secondary btn-sm" type="button">Alle aus</button>
+        <span id="picker-count" class="picker-count">0 ausgewählt</span>
+      </div>
+      <div id="picker-list" class="picker-list"></div>
+      <div class="guide-actions">
+        <button id="picker-reset" class="btn btn-secondary" type="button">Standard</button>
+        <button id="picker-start" class="btn btn-primary" type="button">Test starten</button>
       </div>
     </div>
   </div>

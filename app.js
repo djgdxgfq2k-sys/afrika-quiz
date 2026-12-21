@@ -10,7 +10,8 @@
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const MAP_W = 800;
   const MAP_H = 840;
-  const TOL = MAP_W * 0.05; // ±5 % der Kartenbreite (40 px)
+  const TOL = MAP_W * 0.01;       // 0–1 % Fehlergrenze (8 px)
+  const TRACE_TOL = MAP_W * 0.015; // 1,5 % Linienbreite beim Nachzeichnen (12 px)
   const STORAGE_KEY = 'afrika_trainer_v1';
   const ALL_CAT_IDS = CATS.map((c) => c.id);
   const TOPO_CAT_IDS = ALL_CAT_IDS.filter((c) => c !== 'laender' && c !== 'hauptstaedte');
@@ -156,6 +157,7 @@
 
     testMode: 'point', // point | name | capital
     testRegion: 'Alle',
+    customTestIds: null, // null = nach Kategorien, Set = einzelne gewählte Begriffe
     cqStyle: 'mc',
     cqAwaitingNext: false,
     quiz: null,
@@ -186,7 +188,8 @@
     'map-quiz-helper', 'helper-action-text', 'btn-hint', 'btn-show-answer', 'helper-hint-text', 'solved-log',
     'guide-modal', 'guide-step-pill', 'guide-skip', 'guide-icon', 'guide-title', 'guide-body', 'guide-dots',
     'guide-prev', 'guide-next', 'progress-modal', 'progress-close', 'progress-ok', 'pm-learned', 'pm-rounds',
-    'pm-avg', 'btn-reset-device',
+    'pm-avg', 'btn-reset-device', 'btn-custom-pick', 'picker-modal', 'picker-close', 'picker-select-all',
+    'picker-select-none', 'picker-count', 'picker-list', 'picker-reset', 'picker-start',
   ].forEach((id) => { dom[id.replace(/-([a-z])/g, (_, ch) => ch.toUpperCase())] = $(id); });
 
   // ==================== HELPERS ====================
@@ -370,20 +373,20 @@
       routes.push(lines.flatMap((l) => resamplePolyline(l, 8)));
     }
 
-    // Precision: how much of user's stroke stays within ±5% (40px) of the river/line
+    // Precision: how much of user's stroke stays within TRACE_TOL of the river/line
     let nearTarget = 0;
     for (const up of userSamples) {
       const d = Math.min(...lines.map((l) => polyDist(up, l, false)));
-      if (d <= TOL) nearTarget += 1;
+      if (d <= TRACE_TOL) nearTarget += 1;
     }
     const precision = nearTarget / userSamples.length;
 
-    // Coverage: best route coverage within ±5% (40px) of user's stroke
+    // Coverage: best route coverage within TRACE_TOL of user's stroke
     let bestCoverage = 0;
     for (const route of routes) {
       let covered = 0;
       for (const tp of route) {
-        if (polyDist(tp, drawnPts, false) <= TOL) covered += 1;
+        if (polyDist(tp, drawnPts, false) <= TRACE_TOL) covered += 1;
       }
       bestCoverage = Math.max(bestCoverage, covered / route.length);
     }
@@ -422,7 +425,7 @@
 
     const targetSample = samplePolygonInterior(targetPolys, 18, true);
     const targetDim = Math.max(targetSample.w, targetSample.h);
-    const edgeTol = Math.min(26, Math.max(12, targetDim * 0.24));
+    const edgeTol = Math.min(12, Math.max(8, targetDim * 0.12));
 
     // Coverage (recall): % of target area inside user's circle (or within slight edge cushion)
     let covered = 0;
@@ -509,7 +512,7 @@
     state.ty = Math.min(0, Math.max(MAP_H * (1 - state.zoom), state.ty));
   }
   function zoomAt(vx, vy, factor) {
-    const z2 = Math.max(1, Math.min(5, state.zoom * factor));
+    const z2 = Math.max(1, Math.min(8, state.zoom * factor));
     const px = (vx - state.tx) / state.zoom, py = (vy - state.ty) / state.zoom;
     state.zoom = z2;
     state.tx = vx - px * z2;
@@ -595,7 +598,7 @@
         const [p1, p2] = [...pointers.values()];
         const d1 = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
         const midView = clientXYToView((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
-        const newZoom = Math.max(1, Math.min(5, pinch.startZoom * (d1 / pinch.d0)));
+        const newZoom = Math.max(1, Math.min(8, pinch.startZoom * (d1 / pinch.d0)));
         state.zoom = newZoom;
         state.tx = midView[0] - pinch.mapAnchor[0] * newZoom;
         state.ty = midView[1] - pinch.mapAnchor[1] * newZoom;
@@ -826,7 +829,13 @@
     dom.learnFilterSummary.textContent = `${state.learnCats.size} Kat. · ${lCount} Begriffe`;
     const modeNames = { point: 'Auf Karte zeigen', name: 'Benennen', capital: 'Hauptstädte' };
     const tCount = buildPool().length;
-    dom.testFilterSummary.textContent = `${modeNames[state.testMode]} · ${tCount}`;
+    const customSuffix = state.customTestIds ? ' (Eigene Auswahl)' : '';
+    dom.testFilterSummary.textContent = `${modeNames[state.testMode]} · ${tCount}${customSuffix}`;
+    if (dom.btnCustomPick) {
+      dom.btnCustomPick.textContent = state.customTestIds
+        ? `☑️ Eigene Auswahl (${state.customTestIds.size} Begriffe)`
+        : '☑️ Einzelne Begriffe auswählen';
+    }
   }
 
   // ==================== STAGE ====================
@@ -845,9 +854,6 @@
       state.quiz = null;
       renderLearnUI();
     } else {
-      if (window.innerWidth <= 640 && dom.testSettingsDrawer) {
-        dom.testSettingsDrawer.open = false;
-      }
       startQuiz();
     }
   }
@@ -1046,6 +1052,9 @@
     if (state.testMode === 'capital') {
       return COUNTRIES.filter((c) => state.testRegion === 'Alle' || c.region === state.testRegion).map((c) => 'cap:' + c.iso);
     }
+    if (state.customTestIds && state.customTestIds.size > 0) {
+      return [...state.customTestIds].filter((id) => ITEM_BY_ID[id]);
+    }
     return itemsFor(state.testCats, state.testRegion).map((i) => i.id);
   }
 
@@ -1073,9 +1082,9 @@
     dom.testModeSelector.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.testmode === state.testMode));
     const isCap = state.testMode === 'capital';
     dom.testCatBlock.classList.toggle('hidden', isCap);
-    renderCatChips(dom.testCats, state.testCats, () => startQuiz());
+    renderCatChips(dom.testCats, state.testCats, () => { state.customTestIds = null; startQuiz(); });
     dom.testRegionWrap.classList.toggle('hidden', !(isCap || usesRegion(state.testCats)));
-    renderRegionPills(dom.testRegions, state.testRegion, (r) => { state.testRegion = r; startQuiz(); });
+    renderRegionPills(dom.testRegions, state.testRegion, (r) => { state.customTestIds = null; state.testRegion = r; startQuiz(); });
     const answer = state.testMode !== 'point';
     dom.answerBox.classList.toggle('hidden', !answer);
     dom.mapQuizHelper.classList.toggle('hidden', answer);
@@ -1100,7 +1109,7 @@
       const act = requiredAction(it);
       const labelMap = {
         country: '👆 Land antippen:',
-        point: '🎯 Genau antippen (±5 %):',
+        point: '🎯 Genau antippen (0–1 %):',
         trace: '〰️ Verlauf nachzeichnen:',
         circle: '⭕ Ganz einkreisen:',
       };
@@ -1109,8 +1118,8 @@
       if (dom.helperActionText) {
         const tipMap = {
           country: '<strong>👆 Tippe direkt ins Land</strong> (oder kreise es ein). Nach 3 Fehlern blinkt es.',
-          point: '<strong>🎯 Tippe genau auf die Stelle</strong> (max. <strong>5 %</strong> daneben). Mit 2 Fingern kannst du zoomen.',
-          trace: '<strong>〰️ Zeichne den ganzen Verlauf</strong> mit einem Finger nach (fast 100 % entlang der Linie).',
+          point: '<strong>🎯 Tippe genau auf die Stelle</strong> (max. <strong>0–1 %</strong> daneben). Mit 2 Fingern kannst du weit reinzoomen!',
+          trace: '<strong>〰️ Zeichne den ganzen Verlauf</strong> mit einem Finger genau nach (fast 100 % entlang der Linie).',
           circle: '<strong>⭕ Kreise das ganze Gebiet</strong> möglichst genau ein (nicht zu klein, nicht zu groß).',
         };
         dom.helperActionText.innerHTML = tipMap[act];
@@ -1242,7 +1251,7 @@
     renderStats();
   }
 
-  const pct = (d) => Math.round((d / MAP_W) * 100);
+  const pct = (d) => ((d / MAP_W) * 100).toFixed(1).replace('.', ',');
 
   function onMapClick(p) {
     if (state.stage === 'learn') return learnClick(p);
@@ -1268,14 +1277,14 @@
       return;
     }
 
-    // Point (capitals, Gibraltar, peaks, small islands) — strict ±5 %!
+    // Point (capitals, Gibraltar, peaks, small islands) — strict 0–1 %!
     const d = itemDistance(it, p);
     if (d <= TOL) {
       drawMarker(p, true);
-      registerCorrect(d <= 8 ? `✓ Volltreffer: ${it.name}!` : `✓ Richtig: ${it.name} (${pct(d)} % daneben)`);
+      registerCorrect(d <= 3 ? `✓ Volltreffer: ${it.name}!` : `✓ Richtig: ${it.name} (${pct(d)} % daneben)`);
     } else {
       drawMarker(p, false, true);
-      registerWrong(`Daneben – ${pct(d)} % entfernt (max. 5 % erlaubt)`);
+      registerWrong(`Daneben – ${pct(d)} % entfernt (max. 1 % erlaubt)`);
     }
   }
 
@@ -1335,9 +1344,9 @@
     }
 
     // Point circled
-    if (size > TOL * 2.6) {
+    if (size > TOL * 4) {
       finishStroke('bad');
-      showToast('Kreis zu groß – bitte genau auf den Punkt tippen (±5 %)!', 'info', 1800);
+      showToast('Kreis zu groß – bitte genau auf den Punkt tippen (0–1 %)!', 'info', 1800);
       return;
     }
     const d = itemDistance(it, centroid);
@@ -1346,7 +1355,7 @@
       registerCorrect(`✓ Richtig: ${it.name}!`);
     } else {
       finishStroke('bad');
-      registerWrong(`Daneben – ${pct(d)} % entfernt (max. 5 % erlaubt)`);
+      registerWrong(`Daneben – ${pct(d)} % entfernt (max. 1 % erlaubt)`);
     }
   }
 
@@ -1482,7 +1491,7 @@
   const GUIDE_STEPS = [
     {
       icon: '🌍',
-      title: 'Willkommen beim Afrika-Trainer!',
+      title: 'Willkommen beim Topo Trainer!',
       body: `<p>Hier übst du alle <strong>Länder, Hauptstädte, Flüsse, Wüsten, Gebirge, Seen &amp; Becken</strong> Afrikas.</p>
         <ul class="guide-list">
           <li><strong>1. Lernen:</strong> Schau dir alles erst auf der Karte oder mit Lernkarten an.</li>
@@ -1491,18 +1500,18 @@
     },
     {
       icon: '🎛️',
-      title: 'Wähle deine Kategorien',
+      title: 'Du wählst, was getestet wird',
       body: `<p>Du musst nicht alles auf einmal lernen!</p>
         <ul class="guide-list">
-          <li>Tippe einfach auf die <strong>Kategorien</strong> (z. B. nur Flüsse &amp; Wüsten), um sie an- oder auszuschalten.</li>
-          <li>Funktioniert sowohl beim <strong>Lernen</strong> als auch im <strong>Test</strong>.</li>
+          <li>Schalte ganze <strong>Kategorien</strong> an oder aus (z. B. nur Flüsse &amp; Wüsten).</li>
+          <li>Oder tippe auf <strong>„Einzelne Begriffe auswählen“</strong>, um dir deinen ganz eigenen Test zusammenzustellen.</li>
         </ul>`,
     },
     {
       icon: '🎯',
       title: 'So funktioniert der Test',
       body: `<ul class="guide-list">
-          <li><strong>👆 Länder &amp; Punkte:</strong> Genau antippen (max. <strong>5 %</strong> daneben).</li>
+          <li><strong>👆 Länder &amp; Punkte:</strong> Sehr genau antippen (<strong>0–1 % Fehlergrenze</strong> – einfach reinzoomen!).</li>
           <li><strong>〰️ Flüsse &amp; Gebirgszüge:</strong> Mit dem Finger den <strong>ganzen Verlauf nachzeichnen</strong>.</li>
           <li><strong>⭕ Wüsten, Seen, Becken &amp; Meere:</strong> Das <strong>ganze Gebiet genau einkreisen</strong>.</li>
         </ul>`,
@@ -1564,6 +1573,67 @@
     showToast('Fortschritt auf diesem Gerät zurückgesetzt', 'info', 2000);
   }
 
+  // ==================== CUSTOM TEST PICKER ====================
+  let pickerDraft = new Set();
+
+  function renderPicker() {
+    dom.pickerCount.textContent = `${pickerDraft.size} ausgewählt`;
+    dom.pickerStart.disabled = pickerDraft.size === 0;
+    dom.pickerStart.textContent = pickerDraft.size ? `Test starten (${pickerDraft.size})` : 'Mind. 1 wählen';
+    dom.pickerList.innerHTML = '';
+
+    for (const c of CATS) {
+      const groupItems = ITEMS.filter((i) => i.cat === c.id);
+      const wrap = document.createElement('div');
+      wrap.className = 'picker-group';
+
+      const head = document.createElement('div');
+      head.className = 'picker-group-head';
+      const title = document.createElement('span');
+      title.textContent = `${c.icon} ${c.label}`;
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'text-btn';
+      const allOn = groupItems.every((i) => pickerDraft.has(i.id));
+      toggleBtn.textContent = allOn ? 'Alle aus' : 'Alle an';
+      toggleBtn.addEventListener('click', () => {
+        if (allOn) groupItems.forEach((i) => pickerDraft.delete(i.id));
+        else groupItems.forEach((i) => pickerDraft.add(i.id));
+        renderPicker();
+      });
+      head.appendChild(title);
+      head.appendChild(toggleBtn);
+      wrap.appendChild(head);
+
+      const itemsWrap = document.createElement('div');
+      itemsWrap.className = 'picker-items';
+      for (const it of groupItems) {
+        const checked = pickerDraft.has(it.id);
+        const lbl = document.createElement('label');
+        lbl.className = `picker-item${checked ? ' checked' : ''}`;
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = checked;
+        cb.addEventListener('change', () => {
+          if (cb.checked) pickerDraft.add(it.id);
+          else pickerDraft.delete(it.id);
+          renderPicker();
+        });
+        lbl.appendChild(cb);
+        lbl.appendChild(document.createTextNode(it.name));
+        itemsWrap.appendChild(lbl);
+      }
+      wrap.appendChild(itemsWrap);
+      dom.pickerList.appendChild(wrap);
+    }
+  }
+
+  function openPicker() {
+    pickerDraft = new Set(state.customTestIds ? state.customTestIds : buildPool());
+    renderPicker();
+    dom.pickerModal.classList.remove('hidden');
+  }
+
   // ==================== EVENTS ====================
   function bindEvents() {
     dom.tabLearn.addEventListener('click', () => setStage('learn'));
@@ -1587,6 +1657,24 @@
     dom.progressModal.addEventListener('click', (e) => { if (e.target === dom.progressModal) dom.progressModal.classList.add('hidden'); });
     dom.btnResetDevice.addEventListener('click', resetDeviceProgress);
 
+    // Custom test picker modal
+    dom.btnCustomPick.addEventListener('click', openPicker);
+    dom.pickerClose.addEventListener('click', () => dom.pickerModal.classList.add('hidden'));
+    dom.pickerModal.addEventListener('click', (e) => { if (e.target === dom.pickerModal) dom.pickerModal.classList.add('hidden'); });
+    dom.pickerSelectAll.addEventListener('click', () => { pickerDraft = new Set(ITEMS.map((i) => i.id)); renderPicker(); });
+    dom.pickerSelectNone.addEventListener('click', () => { pickerDraft = new Set(); renderPicker(); });
+    dom.pickerReset.addEventListener('click', () => {
+      state.customTestIds = null;
+      dom.pickerModal.classList.add('hidden');
+      startQuiz();
+    });
+    dom.pickerStart.addEventListener('click', () => {
+      if (!pickerDraft.size) return;
+      state.customTestIds = new Set(pickerDraft);
+      dom.pickerModal.classList.add('hidden');
+      startQuiz();
+    });
+
     // Learn controls
     dom.subtabList.addEventListener('click', () => { state.learnTab = 'list'; renderLearnUI(); });
     dom.subtabCards.addEventListener('click', () => { state.learnTab = 'cards'; initFlashcards(); renderLearnUI(); });
@@ -1606,7 +1694,9 @@
       const [stage, what] = b.dataset.quick.split('-');
       const set = stage === 'learn' ? state.learnCats : state.testCats;
       set.clear();
-      (what === 'all' ? ALL_CAT_IDS : TOPO_CAT_IDS).forEach((c) => set.add(c));
+      const targetList = what === 'all' ? ALL_CAT_IDS : what === 'laender' ? ['laender'] : TOPO_CAT_IDS;
+      targetList.forEach((c) => set.add(c));
+      if (stage === 'test') state.customTestIds = null;
       saveState();
       if (stage === 'learn') {
         if (state.selectedId && !learnItems().some((i) => i.id === state.selectedId)) state.selectedId = null;
