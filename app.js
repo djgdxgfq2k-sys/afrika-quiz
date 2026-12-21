@@ -173,7 +173,7 @@
     'tab-learn', 'tab-test', 'learned-count', 'learned-total', 'btn-sound', 'btn-help', 'btn-progress-info',
     'map-banner', 'map-wrapper', 'africa-svg', 'map-viewport', 'layer-context', 'layer-feat-below',
     'layer-backdrop', 'layer-active', 'layer-feat-above', 'layer-labels', 'layer-draw', 'map-toast',
-    'zoom-in', 'zoom-out', 'zoom-reset', 'legend-learn', 'legend-test',
+    'zoom-in', 'zoom-out', 'zoom-reset', 'btn-fullscreen', 'legend-learn', 'legend-test',
     'summary-overlay', 'summary-trophy', 'summary-title', 'summary-subtitle', 'summary-accuracy', 'summary-time',
     'summary-best', 'summary-breakdown', 'summary-mistakes-wrap', 'summary-mistakes-list', 'btn-retry-mistakes',
     'btn-retry-all', 'btn-back-learn', 'panel-learn', 'subtab-list', 'subtab-cards', 'learn-cats',
@@ -1642,6 +1642,19 @@
     dom.btnHelp.addEventListener('click', openGuide);
     dom.btnProgressInfo.addEventListener('click', openProgressModal);
 
+    // Fullscreen toggle (works on iPhone, iPad & Desktop)
+    const mapSection = dom.mapWrapper.closest('.map-section');
+    function setFullscreen(on) {
+      mapSection.classList.toggle('map-fullscreen', on);
+      document.body.classList.toggle('has-fullscreen', on);
+      dom.btnFullscreen.classList.toggle('is-fs', on);
+      dom.btnFullscreen.textContent = on ? '✕' : '⛶';
+      dom.btnFullscreen.title = on ? 'Vollbild beenden' : 'Vollbild';
+    }
+    dom.btnFullscreen.addEventListener('click', () => {
+      setFullscreen(!mapSection.classList.contains('map-fullscreen'));
+    });
+
     // Guide modal
     dom.guideSkip.addEventListener('click', closeGuide);
     dom.guidePrev.addEventListener('click', () => { if (state.guideStep > 0) { state.guideStep -= 1; renderGuideStep(); } });
@@ -1759,6 +1772,10 @@
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       if (!dom.guideModal.classList.contains('hidden')) {
         if (e.key === 'Escape') closeGuide();
+        return;
+      }
+      if (e.key === 'Escape' && mapSection.classList.contains('map-fullscreen')) {
+        setFullscreen(false);
         return;
       }
       if (state.stage === 'learn' && state.learnTab === 'cards') {
